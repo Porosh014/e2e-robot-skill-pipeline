@@ -1,6 +1,6 @@
 import json, sys
-from aloha_libero_exp.data import LiberoData
-from aloha_libero_exp.tasks import EXPERIMENT_TASKS, SUITE_TASK_INDEX
+from skill_pipeline.data import LiberoData
+from skill_pipeline.tasks import EXPERIMENT_TASKS, SUITE_TASK_INDEX
 D=LiberoData(); E=D.episodes
 out={"suites":{}, "tasks":[]}
 for s,idx in SUITE_TASK_INDEX.items():

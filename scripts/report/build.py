@@ -1,8 +1,8 @@
 """Build the report page from the experiment outputs.
 
-    conda run -n aloha-act python docs/report/extract.py <out>/curves.json   # training curves
-    conda run -n aloha-act python docs/report/stats.py   <out>/stats.json    # dataset numbers
-    conda run -n aloha-act python docs/report/build.py   <out>               # -> <out>/index.html + media/
+    conda run -n aloha-act python scripts/report/extract.py <out>/curves.json   # training curves
+    conda run -n aloha-act python scripts/report/stats.py   <out>/stats.json    # dataset numbers
+    conda run -n aloha-act python scripts/report/build.py   <out>               # -> <out>/index.html + media/
 
 Run from the project root. template.html holds the text; this script fills in charts, tables and videos.
 """

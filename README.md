@@ -1,67 +1,111 @@
-# aloha-act-eval
+# e2e-robot-skill-pipeline
 
-An end-to-end robot learning loop (**data → train → eval → analysis**) for the
-[ACT](https://arxiv.org/abs/2304.13705) (Action Chunking with Transformers) policy on the
-bimanual ALOHA **transfer-cube** task in MuJoCo simulation, built on
+The full path from human demonstrations to a validated, deployable robot skill, for
+imitation-learned manipulation policies in MuJoCo simulation, built on
 [LeRobot](https://github.com/huggingface/lerobot) 0.4.4.
+
+```
+inspect data → choose demos → train → closed-loop evaluation → stress tests → ONNX / TensorRT → report
+```
+
+The policy is [ACT](https://arxiv.org/abs/2304.13705) (Action Chunking with Transformers), trained
+as one specialist per task on 8 tasks from the [LIBERO](https://libero-project.github.io/) benchmark
+(a Franka Panda arm with a scene camera and a wrist camera). Every policy is judged by **closed-loop
+success in the simulator, with a 95% confidence interval and a failure stage for each episode**,
+never by training loss alone.
+
+## Results
+
+ACT specialists trained on all demos of each task (about 40–50 per task), 30k steps, 50 evaluation
+episodes on LIBERO's fixed starting layouts.
+
+| Task | What it stresses | Success | 95% CI | Execution |
+|---|---|---|---|---|
+| goal_bowl_stove | language: same scene, target "stove" | 100% | 93–100% | chunk 20, temporal ensembling |
+| goal_bowl_plate | language: same scene, target "plate" | 100% | 93–100% | chunk 20, temporal ensembling |
+| spatial_between | spatial grounding | 98% | 90–100% | chunk 20, temporal ensembling |
+| spatial_next_ramekin | spatial grounding | 94% | 84–98% | chunk 20, temporal ensembling |
+| object_cream_cheese | object recognition (small box) | 98% | 90–100% | chunk 50, 10 steps per prediction |
+| object_butter | object recognition (small box) | 80% | 67–89% | chunk 20, 10 steps per prediction |
+| long_stove_moka | long horizon: knob, then pick and place | 92% | 81–97% | chunk 20, temporal ensembling |
+| long_soup_cheese | long horizon: two pick-and-places | 80% | 67–89% | chunk 20, temporal ensembling |
+
+Two findings worth knowing:
+
+- **Execution settings matter as much as training.** The same object_butter checkpoint scores 80%
+  when it executes 10 actions per prediction and 52% (CI 39–65%) with temporal ensembling.
+- **Deployment has to be validated in closed loop.** object_cream_cheese: PyTorch 98% (90–100%),
+  TensorRT FP16 90% (79–96%), INT8 on planned layers 90% (79–96%), INT8 everywhere 86% (74–93%).
+
+Failures of the weakest task, long_soup_cheese, are mostly reaching errors: in 5 of 10 failures the
+hand stops about 4.5 cm from the soup can (1.4 cm in successful episodes) and closes on air.
 
 ## Setup
 
 ```bash
-conda env create -f environment.yml     # python 3.10, ffmpeg, this repo (editable) + lerobot[aloha]
-conda activate aloha-act                # also sets MUJOCO_GL=egl for headless rendering
+conda env create -f environment.yml          # python 3.10, ffmpeg, this repo in editable mode
+conda activate aloha-act                     # env name kept from the project's first phase
+pip install -r requirements.lock.txt         # exact versions: LeRobot, LIBERO, robosuite, TensorRT, ModelOpt
 ```
 
-`requirements.lock.txt` pins every package version of the working environment
-(torch 2.10.0+cu128, which supports Blackwell GPUs (sm_120)).
+`requirements.lock.txt` pins every package of the working environment. torch must be the CUDA 12.8
+build (supports Blackwell GPUs, sm_120); the file's header has the install line. The env sets
+`MUJOCO_GL=egl` for headless rendering. Developed on one RTX 5060 Ti 16 GB.
 
 ## Layout
 
 ```
-configs/                    training configs (one JSON per experiment)
-scripts/inspect_dataset.py  step 1: data inspection -> outputs/data_inspection/
-scripts/train.py            step 2: lerobot-train with TensorBoard logging
-src/aloha_act_eval/         reusable code (TensorBoard logger; eval analysis to come)
-notebooks/                  exploration
-outputs/                    datasets reports, checkpoints, eval videos (gitignored)
+configs/libero/           training config: every setting in one JSON, no hidden defaults
+src/skill_pipeline/       reusable code (import name: skill_pipeline)
+    tasks.py                the 8 experiment tasks, with dataset and simulator ids
+    data.py, dataset.py     reading lerobot/libero, demo subsets, training datasets
+    train_act.py            ACT training loop
+    sim.py, rollout.py      LIBERO simulator wrapper, closed-loop episodes, Wilson intervals
+    deploy.py, trt_engine.py  ONNX wrapper, TensorRT precision plans and engine runner
+scripts/                  one script per pipeline step (below)
+scripts/report/           builds the HTML results report from outputs/
+docs/                     tutorials written while learning (ACT, quantisation, TensorRT)
+outputs/                  data reports, checkpoints, evaluations, engines (gitignored)
 ```
 
-## 1. Data
+## Workflow
+
+Run from the project root, in order.
 
 ```bash
-python scripts/inspect_dataset.py --repo-id lerobot/aloha_sim_transfer_cube_human
+# 1. look at the data
+python scripts/explain_libero.py --suite goal          # guided tour of a LIBERO suite
+python scripts/parse_libero.py                         # check task ids, write the 10/25/all demo splits
+python scripts/build_dataset.py                        # what a training sample contains
+
+# 2. train a specialist
+python scripts/train_act_libero.py --list-tasks
+python scripts/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+tensorboard --logdir outputs/train_libero
+
+# 3. evaluate in closed loop: success rate with CI, failure stage per episode, videos
+python scripts/demo_libero.py --task object_butter \
+    --checkpoint outputs/train_libero/<run>/checkpoints/last/pretrained_model --m 50 --n 3
+#    stress tests: --object-shift 0.05  --action-noise 0.05  --random-layout
+
+# 4. deploy
+python scripts/export_act_onnx.py --checkpoint <.../pretrained_model>     # ONNX + parity check
+python scripts/quantise_act.py --export-dir outputs/deploy/<run>_<step>  # TensorRT FP16 / INT8 engines
+
+# 5. report
+python scripts/report/extract.py outputs/report/curves.json
+python scripts/report/stats.py   outputs/report/stats.json
+python scripts/report/build.py   outputs/report             # -> outputs/report/index.html
 ```
 
-Dataset: 50 human demos × 400 frames at 50 fps (8 s), one 480×640 top camera, 14-D state and
-14-D action (2 arms × [6 joints + gripper], absolute joint positions in rad).
+## Background
 
-What the inspection found:
+The project started as ACT on the bimanual ALOHA transfer-cube task (the notebook in
+`docs/act_notebook.html` covers that phase). That code is not part of this repository.
 
-| Check | Result | Why it matters for ACT |
-|---|---|---|
-| Near-constant dims | none | MEAN_STD normalisation divides by std |
-| Action → state lag | 4 frames (80 ms) | action is a position *target*, not the next state |
-| Idle frames | 0.2 % | pauses in demos can stall frame-by-frame policies |
-| Task phases (gripper edges) | grasp 3.1 ± 0.6 s, handover 6.0 ± 0.7 s, release 6.4 ± 0.7 s | defines failure categories for eval analysis; 1/50 demos never releases within 8 s |
+## Next
 
-Gripper convention: high = open, low = closed; episodes start closed.
-
-## 2. Train
-
-```bash
-python scripts/train.py --config_path=configs/act_transfer_cube.json
-tensorboard --logdir outputs/train
-```
-
-Any `lerobot-train` flag can override the config, e.g. `--steps=5000 --output_dir=outputs/train/x`.
-
-LeRobot only supports wandb, so `scripts/train.py` swaps its `WandBLogger` for
-`aloha_act_eval.tb_logger.TensorBoardLogger`, which has the same interface. LeRobot itself is
-unmodified. Logged: `train/loss` = `l1_loss` + kl_weight × `kld_loss`, grad norm, lr, timings,
-and `eval/pc_success` / rewards at every eval.
-
-Throughput on an RTX 5060 Ti: ~10 steps/s at batch 8 → 100k steps ≈ 2.8 h, plus evals.
-
-## 3. Eval / 4. Analysis
-
-_Next._
+- domain randomisation (lighting, textures, camera, friction, object pose) as stress tests, then in
+  training for the tasks that fail most
+- SmolVLA, a vision-language-action model, compared with the ACT specialists
+- Jetson Orin Nano deployment with the simulator in the loop
