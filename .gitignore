@@ -1,0 +1,17 @@
+outputs/
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+
+# editor state (VS Code C++ index database, local settings)
+.vscode/
+
+# model exports and engines belong under outputs/, never in git
+*.onnx
+*.onnx.data
+*.engine
+*.plan
+
+# secrets and OS clutter
+.env
+.DS_Store
