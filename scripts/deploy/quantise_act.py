@@ -1,9 +1,9 @@
 """Make FP16 and INT8 TensorRT engines of an exported ACT model, and compare them with FP32.
 
-    python scripts/quantise_act.py \
+    python scripts/deploy/quantise_act.py \
         --export-dir outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000
 
-Precision plans (skill_pipeline.deploy.PLANS; the groups are G1..G10 from docs/act_quantisation.html):
+Precision plans (skill_pipeline.deploy.precision.PLANS; the groups are G1..G10 from docs/act_quantisation.html):
     fp16           everything FP16, the baseline every INT8 plan is compared against
     int8_planned   INT8 on the groups we expected to be safe (G1 stem+layer1, G3 layer3, G6 encoder
                    attention, G7 encoder FFN, G8 decoder cross-attention); everything else FP16
@@ -14,7 +14,7 @@ Steps for every plan:
                          int8: calibrate on real frames, insert Q/DQ on the plan's layers, rest FP16
                                (modelopt PTQ, explicit quantisation)
                          in every plan the decoder cross-attention stays FP32 when it is not INT8:
-                         TensorRT 11.5's fused FP16 kernel computes it wrongly (deploy.FP32_SCOPES)
+                         TensorRT 11.5's fused FP16 kernel computes it wrongly (deploy.precision.FP32_SCOPES)
     2. TensorRT engine   built from that ONNX file (TensorRT 11: precision comes from the file)
     3. actions           vs PyTorch FP32 on held-out frames: errors, gripper sign flips
     4. latency           median and 99th percentile on this GPU (desktop numbers, not Jetson)
@@ -38,10 +38,10 @@ import numpy as np  # noqa: E402
 import onnx  # noqa: E402
 import torch  # noqa: E402
 
-from skill_pipeline.deploy import (  # noqa: E402
-    FP32_SCOPES, GROUPS, INPUT_NAMES, PLANS, ACTDeployable, fp32_nodes, node_groups, real_inputs)
-from skill_pipeline.rollout import load_policy  # noqa: E402
-from skill_pipeline.trt_engine import TRTRunner, build_engine  # noqa: E402
+from skill_pipeline.checkpoints import load_policy  # noqa: E402
+from skill_pipeline.deploy.export import INPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
+from skill_pipeline.deploy.precision import FP32_SCOPES, GROUPS, PLANS, fp32_nodes, node_groups  # noqa: E402
+from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine  # noqa: E402
 
 N_EXEC = 10  # actions actually executed per prediction with n_action_steps 10
 
@@ -60,7 +60,7 @@ def parse_args():
 
 # ----------------------------------------------------------------------------- ONNX variants
 def to_fp16(src: Path, out: Path, keep_fp32: list[str]) -> None:
-    """All float tensors to FP16, except the nodes in keep_fp32 (see deploy.FP32_SCOPES). I/O stays FP32."""
+    """All float tensors to FP16, except the nodes in keep_fp32 (see deploy.precision.FP32_SCOPES). I/O stays FP32."""
     from modelopt.onnx.autocast import convert_to_f16
 
     model = convert_to_f16(onnx.load(str(src)), keep_io_types=True, nodes_to_exclude=[f"^{n}$" for n in keep_fp32])

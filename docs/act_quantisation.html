@@ -431,7 +431,7 @@ x̂ = q × s                           # the value the next layer sees</code></p
     </div>
     <div class="card">
       <h4>Closed loop (minutes per configuration)</h4>
-      <p>Only for the few finalists: the success rate from <code>demo_libero.py</code>-style rollouts.</p>
+      <p>Only for the few finalists: the success rate from <code>evaluate_libero.py</code>-style rollouts.</p>
       <ul>
         <li>Use <b>paired episodes</b>: the same layouts and seeds for FP32 and the quantised model, so you can count "FP32 succeeded, INT8 failed" episodes directly instead of comparing two noisy totals.</li>
         <li>Pick finalists on <b>random layouts</b>, and report the final model once on the <b>fixed 50 layouts</b>. Don't choose settings with the test set.</li>

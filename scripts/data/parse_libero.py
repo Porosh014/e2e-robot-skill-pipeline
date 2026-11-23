@@ -1,6 +1,6 @@
 """Parse lerobot/libero for the experiment and save which demos each training run will use.
 
-    python scripts/parse_libero.py
+    python scripts/data/parse_libero.py
 
 Steps (each prints what it found):
     1. load the dataset's numbers (no video) into a frame table and an episode table
@@ -19,7 +19,7 @@ from pathlib import Path
 os.environ.setdefault("MUJOCO_GL", "egl")
 
 import numpy as np  # noqa: E402
-from skill_pipeline.data import LiberoData  # noqa: E402
+from skill_pipeline.data.libero import LiberoData  # noqa: E402
 from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
 
 SUBSET_SIZES = [10, 25, None]  # None = all demos of the task

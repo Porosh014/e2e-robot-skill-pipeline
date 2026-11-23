@@ -1,7 +1,7 @@
 """Explain the LIBERO dataset (lerobot/libero) before training on it.
 
-    python scripts/explain_libero.py                 # overview + details for the LIBERO-Goal suite
-    python scripts/explain_libero.py --suite spatial # or: object, goal, 10
+    python scripts/data/explain_libero.py                 # overview + details for the LIBERO-Goal suite
+    python scripts/data/explain_libero.py --suite spatial # or: object, goal, 10
 
 Prints a guided tour in the terminal and writes to outputs/data_inspection/libero/<suite>/:
     summary.json   every number printed

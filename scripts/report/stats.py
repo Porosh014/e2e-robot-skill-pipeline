@@ -1,5 +1,5 @@
 import json, sys
-from skill_pipeline.data import LiberoData
+from skill_pipeline.data.libero import LiberoData
 from skill_pipeline.tasks import EXPERIMENT_TASKS, SUITE_TASK_INDEX
 D=LiberoData(); E=D.episodes
 out={"suites":{}, "tasks":[]}

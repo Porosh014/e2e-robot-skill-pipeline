@@ -1,6 +1,6 @@
 """Build the training datasets and look at what they contain.
 
-    python scripts/build_dataset.py
+    python scripts/data/build_dataset.py
 
     1. a SPECIALIST dataset: 10 demos of one task
     2. one sample from it, key by key
@@ -15,8 +15,8 @@ import time
 
 import torch
 
-from skill_pipeline.data import LiberoData
-from skill_pipeline.dataset import DEFAULT_CHUNK_SIZE, episodes_for, make_dataset
+from skill_pipeline.data.libero import LiberoData
+from skill_pipeline.data.torch_dataset import DEFAULT_CHUNK_SIZE, episodes_for, make_dataset
 from skill_pipeline.tasks import EXPERIMENT_TASKS, get_task
 
 

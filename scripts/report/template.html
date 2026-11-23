@@ -382,19 +382,19 @@ figure { margin: 0; }
 <section>
 <h2 id="reproduce">11. Reproducing</h2>
 <pre><code># train one specialist (settings in the JSON file)
-python scripts/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 
 # evaluate on the 50 fixed layouts, save 3 success and 3 failure videos (re-planning every 10)
-python scripts/demo_libero.py --task object_butter \
+python scripts/eval/evaluate_libero.py --task object_butter \
     --checkpoint outputs/train_libero/act_object_butter_alldemos_chunk20_seed0_run2/checkpoints/last/pretrained_model \
     --m 50 --n 3 --n-action-steps 10 --temporal-ensemble-coeff none
 
 # export to ONNX, build FP16 / INT8 engines, compare with PyTorch
-python scripts/export_act_onnx.py --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model
-python scripts/quantise_act.py --export-dir outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000
+python scripts/deploy/export_act_onnx.py --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model
+python scripts/deploy/quantise_act.py --export-dir outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000
 
 # closed loop on an engine
-python scripts/demo_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
+python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
     --n-action-steps 10 --temporal-ensemble-coeff none \
     --engine outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000/fp16/act_fp16.engine</code></pre>
 <p class="muted">Each evaluation writes <code>episodes.csv</code> (one row per episode with outcome, failure stage, object and gripper measurements), <code>summary.json</code> and the videos.</p>

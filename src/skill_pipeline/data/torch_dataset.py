@@ -32,7 +32,7 @@ from pathlib import Path
 from huggingface_hub import snapshot_download
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-from skill_pipeline.data import REPO_ID, REVISION, LiberoData
+from skill_pipeline.data.libero import REPO_ID, REVISION, LiberoData
 from skill_pipeline.tasks import Task
 
 # 50 actions at 10 fps = 5 s of future. Both models use the same chunk so the comparison is fair.

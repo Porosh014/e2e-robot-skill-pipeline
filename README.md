@@ -54,19 +54,37 @@ build (supports Blackwell GPUs, sm_120); the file's header has the install line.
 
 ## Layout
 
+The code is split by pipeline stage. `src/` holds the reusable code, `scripts/` the command-line
+entry points, and both use the same four stages.
+
 ```
-configs/libero/           training config: every setting in one JSON, no hidden defaults
-src/skill_pipeline/       reusable code (import name: skill_pipeline)
-    tasks.py                the 8 experiment tasks, with dataset and simulator ids
-    data.py, dataset.py     reading lerobot/libero, demo subsets, training datasets
-    train_act.py            ACT training loop
-    sim.py, rollout.py      LIBERO simulator wrapper, closed-loop episodes, Wilson intervals
-    deploy.py, trt_engine.py  ONNX wrapper, TensorRT precision plans and engine runner
-scripts/                  one script per pipeline step (below)
-scripts/report/           builds the HTML results report from outputs/
-docs/                     tutorials written while learning (ACT, quantisation, TensorRT)
-outputs/                  data reports, checkpoints, evaluations, engines (gitignored)
+configs/libero/              training config: every setting in one JSON, no hidden defaults
+src/skill_pipeline/          reusable code (import name: skill_pipeline)
+    tasks.py                   the 8 experiment tasks, with dataset and simulator ids   (shared)
+    checkpoints.py             save and load trained policies                           (shared)
+    utils.py                   small helpers                                            (shared)
+    data/                      1. demonstrations -> training data
+        libero.py                the lerobot/libero dataset as tables and arrays
+        torch_dataset.py         demo subsets and the torch Dataset training reads
+    train/                     2. training
+        config.py                read and check the JSON run config
+        act.py                   the ACT training loop
+    evaluation/                3. closed-loop evaluation in the LIBERO simulator
+        sim.py                   scenes, scene variations, observation -> policy input
+        rollout.py               one episode with statistics and a failure stage
+        metrics.py               success-rate confidence intervals
+    deploy/                    4. deployment
+        export.py                the network as plain tensors for ONNX, real test inputs
+        precision.py             layer groups and INT8 / FP16 / FP32 plans
+        trt_engine.py            build and run TensorRT engines
+scripts/data/, train/, eval/, deploy/   one script per step (below)
+scripts/report/              builds the HTML results report from outputs/
+docs/                        tutorials written while learning (ACT, quantisation, TensorRT)
+outputs/                     data reports, checkpoints, evaluations, engines (gitignored)
 ```
+
+Import rules: `train` never imports `evaluation` or `deploy`, so training needs neither the simulator
+nor TensorRT. Only `evaluation` imports LIBERO and robosuite; only `deploy` imports TensorRT.
 
 ## Workflow
 
@@ -74,23 +92,25 @@ Run from the project root, in order.
 
 ```bash
 # 1. look at the data
-python scripts/explain_libero.py --suite goal          # guided tour of a LIBERO suite
-python scripts/parse_libero.py                         # check task ids, write the 10/25/all demo splits
-python scripts/build_dataset.py                        # what a training sample contains
+python scripts/data/explain_libero.py --suite goal     # guided tour of a LIBERO suite
+python scripts/data/parse_libero.py                    # check task ids, write the 10/25/all demo splits
+python scripts/data/build_dataset.py                   # what a training sample contains
+python -m skill_pipeline.data                          # smallest example of tasks + data together
 
 # 2. train a specialist
-python scripts/train_act_libero.py --list-tasks
-python scripts/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+python scripts/train/train_act_libero.py --list-tasks
+python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 tensorboard --logdir outputs/train_libero
 
 # 3. evaluate in closed loop: success rate with CI, failure stage per episode, videos
-python scripts/demo_libero.py --task object_butter \
+python scripts/eval/evaluate_libero.py --task object_butter \
     --checkpoint outputs/train_libero/<run>/checkpoints/last/pretrained_model --m 50 --n 3
 #    stress tests: --object-shift 0.05  --action-noise 0.05  --random-layout
+#    results go to outputs/demo_libero/ (folder name kept from before the script was renamed)
 
 # 4. deploy
-python scripts/export_act_onnx.py --checkpoint <.../pretrained_model>     # ONNX + parity check
-python scripts/quantise_act.py --export-dir outputs/deploy/<run>_<step>  # TensorRT FP16 / INT8 engines
+python scripts/deploy/export_act_onnx.py --checkpoint <.../pretrained_model>      # ONNX + parity check
+python scripts/deploy/quantise_act.py --export-dir outputs/deploy/<run>_<step>    # TensorRT FP16 / INT8 engines
 
 # 5. report
 python scripts/report/extract.py outputs/report/curves.json

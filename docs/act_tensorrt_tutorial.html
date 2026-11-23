@@ -124,31 +124,31 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
   <ol class="rail">
     <li><div>
       <h4>Pick the precision of every layer</h4>
-      <div class="file">src/skill_pipeline/deploy.py</div>
+      <div class="file">src/skill_pipeline/deploy/precision.py</div>
       <p>Every Conv / MatMul / Gemm node in the ONNX file is put into one of the groups G1 to G10. A <i>plan</i> lists which groups become INT8. One module (the decoder cross-attention) is forced to stay FP32.</p>
       <div class="chips"><span class="tag" style="--c: var(--fp16)">fp16</span><span class="tag" style="--c: var(--int8)">int8_planned</span><span class="tag" style="--c: var(--int8)">int8_all</span></div>
     </div></li>
     <li><div>
       <h4>Write the precision into a new ONNX file</h4>
-      <div class="file">scripts/quantise_act.py → to_fp16(), make_int8()</div>
+      <div class="file">scripts/deploy/quantise_act.py → to_fp16(), make_int8()</div>
       <p>FP16: convert the types. INT8: calibrate on real frames, insert quantise/dequantise markers on the chosen layers, then convert the rest to FP16. Both use NVIDIA Model Optimizer (<code>modelopt</code>).</p>
       <div class="out">→ &lt;plan&gt;/act_&lt;plan&gt;.onnx</div>
     </div></li>
     <li><div>
       <h4>Build the TensorRT engine</h4>
-      <div class="file">src/skill_pipeline/trt_engine.py → build_engine()</div>
+      <div class="file">src/skill_pipeline/deploy/trt_engine.py → build_engine()</div>
       <p>TensorRT reads the ONNX file, fuses layers, picks the fastest kernels for this GPU, and saves the result.</p>
       <div class="out">→ &lt;plan&gt;/act_&lt;plan&gt;.engine</div>
     </div></li>
     <li><div>
       <h4>Compare actions and measure speed</h4>
-      <div class="file">scripts/quantise_act.py → compare(), latency_ms()</div>
+      <div class="file">scripts/deploy/quantise_act.py → compare(), latency_ms()</div>
       <p>The engine and PyTorch FP32 see the same 64 held-out frames. Action errors, gripper sign flips, and latency go into one JSON file.</p>
       <div class="out">→ quantise_results.json</div>
     </div></li>
     <li><div>
       <h4>Drive the robot with the engine</h4>
-      <div class="file">scripts/demo_libero.py --engine … → trt_engine.use_engine()</div>
+      <div class="file">scripts/eval/evaluate_libero.py --engine … → trt_engine.use_engine()</div>
       <p>The engine replaces only ACT's network inside the LeRobot policy. The simulator, pre/post-processing, and action queue are unchanged, so success rates are directly comparable with PyTorch.</p>
       <div class="out">→ outputs/demo_libero/…_trt-&lt;plan&gt;/episodes.csv, summary.json</div>
     </div></li>
@@ -172,7 +172,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 <pre><code class="language-python">pkg.torch.onnx.name_scopes = ['', 'act', 'act.backbone', 'act.backbone.layer1', 'act.backbone.layer1.0',
                               'act.backbone.layer1.0.conv1', 'conv2d_1']</code></pre></div>
   <div class="prose"><p>So a small rule table maps module paths to groups. The order matters: the first matching rule wins, which is how the decoder's self-attention is caught as <code>const</code> before the general decoder rules.</p></div>
-  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy.py</span><span>groups and plans</span></div>
+  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy/precision.py</span><span>groups and plans</span></div>
 <pre><code class="language-python">PLANS = {
     "fp16": [],
     # "expect safe" groups from our discussion; layer2/layer4/decoder FFN still to be tested
@@ -224,8 +224,8 @@ def node_groups(model) -> dict[str, str]:
     </table>
   </div>
 
-  <div class="prose"><p>The second job of <code>deploy.py</code> is the FP32 exception, explained in <a href="#bug">Part 3</a>. It collects the names of every node, of any type, inside the decoder cross-attention:</p></div>
-  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy.py</span><span>the FP32 exception</span></div>
+  <div class="prose"><p>The second job of <code>deploy/precision.py</code> is the FP32 exception, explained in <a href="#bug">Part 3</a>. It collects the names of every node, of any type, inside the decoder cross-attention:</p></div>
+  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy/precision.py</span><span>the FP32 exception</span></div>
 <pre><code class="language-python"># Decoder cross-attention: TensorRT 11.5's fused FP16 attention kernel gives wrong results for it on this
 # GPU. Kept in FP32, TensorRT cannot use that kernel. Cost: ~2% of the compute.
 FP32_SCOPES = ["act.decoder.layers.0.multihead_attn"]
@@ -237,7 +237,7 @@ def fp32_nodes(model) -> list[str]:
 
   <h3>2.2 Making the ONNX variants · quantise_act.py</h3>
   <div class="prose"><p><b>FP16</b> is one call. <code>keep_io_types=True</code> leaves the inputs and output in FP32, so the code that feeds the engine does not change. <code>nodes_to_exclude</code> is the FP32 exception. The <code>^…$</code> around each name matters: modelopt matches with <code>re.match</code>, which only anchors the start, so <code>node_Conv_345</code> would otherwise also match <code>node_Conv_3454</code>.</p></div>
-  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>to_fp16()</span></div>
+  <div class="codeblock"><div class="cap"><span>scripts/deploy/quantise_act.py</span><span>to_fp16()</span></div>
 <pre><code class="language-python">def to_fp16(src: Path, out: Path, keep_fp32: list[str]) -> None:
     """All float tensors to FP16, except the nodes in keep_fp32. I/O stays FP32."""
     from modelopt.onnx.autocast import convert_to_f16
@@ -247,7 +247,7 @@ def fp32_nodes(model) -> list[str]:
     onnx.save(model, str(out))</code></pre></div>
 
   <div class="prose"><p><b>INT8</b> takes two steps. First <code>moq.quantize</code> does the post-training quantisation: it runs the calibration frames through the model, picks a range for every tensor that feeds a chosen layer, and inserts the markers. The graph stays FP32 (<code>high_precision_dtype="fp32"</code>). Then the same <code>to_fp16</code> as above turns the rest into FP16, with the same FP32 exception. modelopt could do the FP16 step itself, but it cannot exclude individual nodes there, so the two-step version keeps every plan consistent.</p></div>
-  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>make_int8()</span></div>
+  <div class="codeblock"><div class="cap"><span>scripts/deploy/quantise_act.py</span><span>make_int8()</span></div>
 <pre><code class="language-python">def make_int8(fp32_onnx, out, nodes, keep_fp32, calib, method) -> None:
     import modelopt.onnx.quantization as moq
 
@@ -277,7 +277,7 @@ def fp32_nodes(model) -> list[str]:
   <div class="prose"><p><code>qdq_summary()</code> then opens the result and counts, per group, how many layers really have a <code>DequantizeLinear</code> feeding them. modelopt can decide to skip a layer, and this count is how we noticed that the cross-attention (G8) ended up with none.</p></div>
 
   <h3>2.3 Building and running engines · trt_engine.py</h3>
-  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/trt_engine.py</span><span>build_engine()</span></div>
+  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy/trt_engine.py</span><span>build_engine()</span></div>
 <pre><code class="language-python">def build_engine(onnx_path, engine_path, workspace_gb=4.0) -> dict:
     builder = trt.Builder(_LOGGER)
     network = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
@@ -297,7 +297,7 @@ def fp32_nodes(model) -> list[str]:
     </ul>
   </div>
 
-  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/trt_engine.py</span><span>TRTRunner</span></div>
+  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy/trt_engine.py</span><span>TRTRunner</span></div>
 <pre><code class="language-python">class TRTRunner:
     def __init__(self, engine_path, device="cuda"):
         self.engine = trt.Runtime(_LOGGER).deserialize_cuda_engine(Path(engine_path).read_bytes())
@@ -330,7 +330,7 @@ def fp32_nodes(model) -> list[str]:
     </ul>
   </div>
 
-  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/trt_engine.py</span><span>plugging the engine into the policy</span></div>
+  <div class="codeblock"><div class="cap"><span>src/skill_pipeline/deploy/trt_engine.py</span><span>plugging the engine into the policy</span></div>
 <pre><code class="language-python">class TRTActNetwork(nn.Module):
     """Stands in for LeRobot's ACT nn.Module: same call (batch dict), same return (actions, (None, None))."""
     def forward(self, batch):
@@ -346,7 +346,7 @@ def use_engine(policy, engine_path, device="cuda"):
   </div>
 
   <h3>2.4 Measuring · quantise_act.py</h3>
-  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>compare() and latency_ms()</span></div>
+  <div class="codeblock"><div class="cap"><span>scripts/deploy/quantise_act.py</span><span>compare() and latency_ms()</span></div>
 <pre><code class="language-python">N_EXEC = 10  # actions actually executed per prediction with n_action_steps 10
 
 def compare(ref, got) -> dict:                  # arrays of shape (frames, 50, 7), normalised units
@@ -368,8 +368,8 @@ def latency_ms(fn, iters) -> dict:
     return dict(median=..., p99=...)</code></pre></div>
   <div class="prose"><p>The error focuses on the <b>first 10 actions</b>, the ones the robot actually carries out before predicting again. A <b>gripper flip</b> is a sign change of the gripper command: open became close or the other way round, which can drop the object. Latency uses CUDA events, which time the GPU work itself, and reports the 99th percentile as well, because one slow call in a hundred is what makes a robot stutter.</p></div>
 
-  <h3>2.5 The demo script · demo_libero.py</h3>
-  <div class="codeblock"><div class="cap"><span>scripts/demo_libero.py</span><span>the three additions</span></div>
+  <h3>2.5 The evaluation script · evaluate_libero.py</h3>
+  <div class="codeblock"><div class="cap"><span>scripts/eval/evaluate_libero.py</span><span>the three additions</span></div>
 <pre><code class="language-python">c.add_argument("--temporal-ensemble-coeff", type=lambda s: None if s.lower() == "none" else float(s),
                default=0.01, help="e.g. 0.01 = temporal ensembling; 'none' switches it off")
 c.add_argument("--engine", type=Path, default=None,
@@ -476,7 +476,7 @@ D=outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000</code></pre></div
 
   <h3>B. Export to ONNX</h3>
   <div class="codeblock"><div class="cap"><span>shell</span><span>≈ 1 min</span></div>
-<pre><code class="language-bash">python scripts/export_act_onnx.py --checkpoint $CKPT
+<pre><code class="language-bash">python scripts/deploy/export_act_onnx.py --checkpoint $CKPT
 # → $D/act_fp32.onnx and $D/export.json</code></pre></div>
   <div class="note warn">
     <p><b>Check before re-exporting:</b> in the current <code>export_act_onnx.py</code>, steps 4 and 5 are commented out, including the lines that write <code>export.json</code>. <code>quantise_act.py</code> reads that file to find the ONNX model and the checkpoint. The existing <code>export.json</code> from the first export still works. A fresh export into a new folder will not have one until those lines are back. (A re-export also goes to a new <code>…_run2</code> folder, because the export script never overwrites.)</p>
@@ -484,20 +484,20 @@ D=outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000</code></pre></div
 
   <h3>C. Build and compare all three engines</h3>
   <div class="codeblock"><div class="cap"><span>shell</span><span>≈ 4 min for all three plans</span></div>
-<pre><code class="language-bash">python scripts/quantise_act.py --export-dir $D
+<pre><code class="language-bash">python scripts/deploy/quantise_act.py --export-dir $D
 # same as:  --plans fp16 int8_planned int8_all --calib-frames 256 --eval-frames 64 \
 #           --calib-method entropy --latency-iters 300
 
 # variations
-python scripts/quantise_act.py --export-dir $D --plans int8_planned --calib-method max   # other range method
-python scripts/quantise_act.py --export-dir $D --plans fp16                              # one plan only</code></pre></div>
-  <div class="prose"><p>A new plan is one line in <code>PLANS</code> in <code>deploy.py</code>, for example <code>"int8_no_layer4": ["G1", "G2", "G3", "G5", "G6", "G7", "G8", "G9"]</code>; it then becomes a valid <code>--plans</code> choice. Re-running a plan overwrites that plan's folder and <code>quantise_results.json</code>.</p></div>
+python scripts/deploy/quantise_act.py --export-dir $D --plans int8_planned --calib-method max   # other range method
+python scripts/deploy/quantise_act.py --export-dir $D --plans fp16                              # one plan only</code></pre></div>
+  <div class="prose"><p>A new plan is one line in <code>PLANS</code> in <code>deploy/precision.py</code>, for example <code>"int8_no_layer4": ["G1", "G2", "G3", "G5", "G6", "G7", "G8", "G9"]</code>; it then becomes a valid <code>--plans</code> choice. Re-running a plan overwrites that plan's folder and <code>quantise_results.json</code>.</p></div>
 
   <h3>D. Closed-loop runs in the simulator</h3>
   <div class="prose"><p>Every run uses the same settings as the 98% baseline: 50 episodes on LIBERO's 50 fixed layouts, re-plan every 10 steps, no ensembling, seed 0. Each takes about 5 minutes.</p></div>
   <div class="codeblock"><div class="cap"><span>shell</span><span>the three engines</span></div>
 <pre><code class="language-bash">for P in fp16 int8_planned int8_all; do
-  python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
+  python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
       --n-action-steps 10 --temporal-ensemble-coeff none --engine $D/$P/act_$P.engine
 done
 # → outputs/demo_libero/object_cream_cheese_act_object_cream_cheese_alldemos_seed0_030000_nas10_trt-&lt;plan&gt;/</code></pre></div>
@@ -505,16 +505,16 @@ done
 <pre><code class="language-bash">OUT=outputs/demo_libero/object_cream_cheese_act_object_cream_cheese_alldemos_seed0_030000_nas10
 
 # rerun of the baseline: is the simulator deterministic?
-python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
+python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
     --n-action-steps 10 --temporal-ensemble-coeff none --out ${OUT}_pytorch_rerun
 
 # random action noise the size of each engine's error
 for N in 0.0005 0.01; do
-  python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 0 \
+  python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 0 \
       --n-action-steps 10 --temporal-ensemble-coeff none --action-noise $N --out ${OUT}_pytorch_noise$N
 done</code></pre></div>
   <div class="note warn">
-    <p><b>Always pass <code>--out</code> for repeated runs.</b> <code>demo_libero.py</code> currently writes to its default folder name and overwrites what is there. The controls above use their own folders so the original 98% run is never touched.</p>
+    <p><b>Always pass <code>--out</code> for repeated runs.</b> <code>evaluate_libero.py</code> currently writes to its default folder name and overwrites what is there. The controls above use their own folders so the original 98% run is never touched.</p>
   </div>
 
   <div class="panel scroll">

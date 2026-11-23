@@ -1,11 +1,11 @@
-"""The smallest example of how tasks.py and data.py fit together.
+"""The smallest example of how tasks.py and data/libero.py fit together.
 
-    python -m skill_pipeline
+    python -m skill_pipeline.data
 
-    tasks.py  WHAT the experiment studies. Pure definitions, no data: 8 Task records.
-    data.py   HOW to read the dataset. Knows nothing about the experiment's choices.
+    tasks.py         WHAT the experiment studies. Pure definitions, no data: 8 Task records.
+    data/libero.py   HOW to read the dataset. Knows nothing about the experiment's choices.
 
-    The bridge is one number: Task.task_index. data.py's queries take a Task and filter the
+    The bridge is one number: Task.task_index. LiberoData's queries take a Task and filter the
     dataset's rows by that task_index.
 
         Task("object_cream_cheese", "libero_object", sim_id=1)
@@ -16,14 +16,14 @@
         LiberoData.episode(id)         → one demo's state / action arrays
 """
 
-from skill_pipeline.data import LiberoData
+from skill_pipeline.data.libero import LiberoData
 from skill_pipeline.tasks import get_task
 
 # 1. tasks.py: pick a task by name. No dataset involved yet.
 task = get_task("object_cream_cheese")
 print(f"task  {task.key}: simulator id ({task.suite}, {task.sim_id}) -> dataset task_index {task.task_index}")
 
-# 2. data.py: load the dataset once (numbers only, a few seconds).
+# 2. data/libero.py: load the dataset once (numbers only, a few seconds).
 data = LiberoData()
 
 # 3. the bridge: every query takes the Task and uses its task_index.

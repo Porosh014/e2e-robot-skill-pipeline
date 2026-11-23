@@ -1,6 +1,6 @@
 """Export a trained ACT checkpoint to ONNX and check that ONNX gives the same actions as PyTorch.
 
-    python scripts/export_act_onnx.py \
+    python scripts/deploy/export_act_onnx.py \
         --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model
 
 Steps:
@@ -29,8 +29,8 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from skill_pipeline.deploy import INPUT_NAMES, OUTPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
-from skill_pipeline.rollout import load_policy  # noqa: E402
+from skill_pipeline.checkpoints import load_policy  # noqa: E402
+from skill_pipeline.deploy.export import INPUT_NAMES, OUTPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
 from skill_pipeline.utils import unique_dir  # noqa: E402
 
 DEFAULT_CKPT = "outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model"

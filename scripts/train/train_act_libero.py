@@ -1,14 +1,14 @@
 """Train an ACT specialist on LIBERO. All settings live in the JSON config file.
 
     # quick smoke test: 300 steps on 10 cream-cheese demos (~1 min)
-    python scripts/train_act_libero.py --config configs/libero/act_specialist.json \
+    python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json \
         --tasks object_cream_cheese --n-demos 10 --steps 300 --out outputs/train_libero/smoke_test
 
     # a real specialist run: everything as in the file, only the task chosen here
-    python scripts/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+    python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 
     # list the experiment's tasks
-    python scripts/train_act_libero.py --list-tasks
+    python scripts/train/train_act_libero.py --list-tasks
 
     tensorboard --logdir outputs/train_libero      # watch the loss curves
 
@@ -25,7 +25,8 @@ from pathlib import Path
 os.environ.setdefault("MUJOCO_GL", "egl")
 
 from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
-from skill_pipeline.train_act import load_config, train  # noqa: E402
+from skill_pipeline.train.act import train  # noqa: E402
+from skill_pipeline.train.config import load_config  # noqa: E402
 
 
 def list_tasks() -> None:

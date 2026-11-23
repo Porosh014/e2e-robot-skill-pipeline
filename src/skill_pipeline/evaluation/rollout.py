@@ -1,8 +1,9 @@
 """Run a trained policy in the LIBERO simulator and measure what happened.
 
-    load_policy(checkpoint)      checkpoint folder -> policy + the pre/post-processing it was trained with
     run_episode(...)             one episode: observe -> policy -> action -> simulator, with statistics
-    wilson_interval(k, n)        95% confidence interval for a success rate
+
+Load the policy with skill_pipeline.checkpoints.load_policy; summarise many episodes with
+skill_pipeline.evaluation.metrics.wilson_interval.
 
 The simulator only says pass/fail. To learn HOW an episode failed, run_episode also tracks the main
 object and the hand, and derives a rough failure stage:
@@ -20,38 +21,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 import torch
-from lerobot.configs.policies import PreTrainedConfig
-from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 
-from skill_pipeline import sim
+from skill_pipeline.evaluation import sim
 
 REACH_M = 0.05   # hand within 5 cm of the object's centre counts as "reached"
 LIFT_M = 0.03    # object 3 cm above its starting height counts as "lifted"
-
-
-def load_policy(checkpoint: Path, device: str, n_action_steps: int | None = None,
-                temporal_ensemble_coeff: float | None = None):
-    """Load any LeRobot policy (ACT now, SmolVLA later) with the processors saved next to it.
-
-    n_action_steps / temporal_ensemble_coeff change only how the trained network is USED (how many of
-    its predicted actions are executed before predicting again), so they can be set without retraining.
-    """
-    config = PreTrainedConfig.from_pretrained(checkpoint)
-    if temporal_ensemble_coeff is not None:
-        config.temporal_ensemble_coeff = temporal_ensemble_coeff
-        config.n_action_steps = 1  # ensembling needs a fresh prediction every step
-    elif n_action_steps is not None:
-        config.n_action_steps = n_action_steps
-    policy = get_policy_class(config.type).from_pretrained(checkpoint, config=config)
-    policy.to(device).eval()
-    preprocessor, postprocessor = make_pre_post_processors(
-        policy.config, pretrained_path=str(checkpoint),
-        preprocessor_overrides={"device_processor": {"device": device}})
-    return policy, preprocessor, postprocessor
 
 
 @dataclass
@@ -129,14 +106,3 @@ def run_episode(env, policy, preprocessor, postprocessor, variation: sim.Variati
                          else "not_lifted" if max_lift < LIFT_M else "not_placed")
     res.wall_s = time.perf_counter() - t0
     return res
-
-
-def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """95% range for the true success rate after `successes` out of `n` episodes."""
-    if n == 0:
-        return 0.0, 0.0
-    p = successes / n
-    denom = 1 + z**2 / n
-    centre = (p + z**2 / (2 * n)) / denom
-    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
-    return centre - half, centre + half

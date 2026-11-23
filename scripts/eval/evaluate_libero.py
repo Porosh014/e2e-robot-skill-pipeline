@@ -1,11 +1,11 @@
 """Run a trained policy on one LIBERO task in the simulator: videos + per-episode statistics.
 
-    python scripts/demo_libero.py --task object_cream_cheese \
+    python scripts/eval/evaluate_libero.py --task object_cream_cheese \
         --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model \
         --m 50 --n 3
 
     # harder: move the cream cheese up to 5 cm from its usual spot, and add action noise
-    python scripts/demo_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
+    python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
         --object-shift 0.05 --action-noise 0.05
 
 Arguments:
@@ -34,8 +34,10 @@ import imageio
 import numpy as np
 import torch
 
-from skill_pipeline import sim
-from skill_pipeline.rollout import load_policy, run_episode, wilson_interval
+from skill_pipeline.checkpoints import load_policy
+from skill_pipeline.evaluation import sim
+from skill_pipeline.evaluation.metrics import wilson_interval
+from skill_pipeline.evaluation.rollout import run_episode
 from skill_pipeline.tasks import EXPERIMENT_TASKS, get_task
 from skill_pipeline.utils import unique_dir
 
@@ -65,7 +67,7 @@ def parse_args():
     c.add_argument("--temporal-ensemble-coeff", type=lambda s: None if s.lower() == "none" else float(s),
                    default=0.01, help="e.g. 0.01 = temporal ensembling; 'none' switches it off")
     c.add_argument("--engine", type=Path, default=None,
-                   help="run the network as this TensorRT engine (from scripts/quantise_act.py) instead of PyTorch; "
+                   help="run the network as this TensorRT engine (from scripts/deploy/quantise_act.py) instead of PyTorch; "
                         "the action queue / ensembling and pre/post-processing stay identical")
     return p.parse_args()
 
@@ -90,7 +92,7 @@ def main():
     print(f"task {task.key}: \"{task.challenge}\"  ->  simulator {task.suite} / task {task.sim_id}")
     policy, pre, post = load_policy(a.checkpoint, a.device, a.n_action_steps, a.temporal_ensemble_coeff)
     if a.engine:
-        from skill_pipeline.trt_engine import use_engine
+        from skill_pipeline.deploy.trt_engine import use_engine
 
         use_engine(policy, a.engine, a.device)
         print(f"network: TensorRT engine {a.engine}")
@@ -105,7 +107,7 @@ def main():
 
     # Every episode is recorded to a temporary video; after all m episodes we know the outcomes and
     # keep n random successes and n random failures. (Keeping all frames in memory would need GBs.)
-    tmp = Path(tempfile.mkdtemp(prefix="demo_libero_"))
+    tmp = Path(tempfile.mkdtemp(prefix="evaluate_libero_"))
     results = []
     for i in range(a.m):
         res = run_episode(env, policy, pre, post, variation, episode=i, seed=a.seed * 10_000 + i,
