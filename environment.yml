@@ -1,0 +1,12 @@
+name: aloha-act
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - ffmpeg=7.1          # LeRobot stores camera streams as AV1/H.264 mp4; torchcodec needs ffmpeg libs
+  - pip
+  - pip:
+      - -e .            # installs this project + its deps (lerobot[aloha]==0.4.4, tensorboard, matplotlib)
+variables:
+  MUJOCO_GL: egl        # headless GPU rendering for the MuJoCo sim (no X display needed)

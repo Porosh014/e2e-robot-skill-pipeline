@@ -1,0 +1,402 @@
+<title>LIBERO Specialist vs Generalist</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: one reading column like a rendered README, figures allowed to run slightly wider; data in mono. */
+:root {
+  --bg: #f7f8fa; --surface: #ffffff; --fg: #1b2129; --muted: #5b6573; --line: #dde2e8; --code-bg: #eef1f5;
+  --accent: #1f5f8b;
+  --s1: #1b7f73; --s2: #b8741a; --s3: #4a4fc0; --s4: #b0386e; --m: #8a94a3;
+  --ok: #217a45; --ok-bg: #e3f2e8; --bad: #b4372d; --bad-bg: #f8e6e4; --todo-bg: #eceff3;
+  --cell-ok: #d5dde6; --cell-bad: #c9473c;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-head: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161b; --surface: #181d23; --fg: #e3e7ec; --muted: #98a2ae; --line: #2b323b; --code-bg: #212831;
+  --accent: #7cb4dd; --s1: #4fc2b2; --s2: #e0a24f; --s3: #9a9ff2; --s4: #ec7fb0; --m: #7d8794;
+  --ok: #6fcf93; --ok-bg: #1c3326; --bad: #f08a80; --bad-bg: #3a2220; --todo-bg: #252c35;
+  --cell-ok: #2f3843; --cell-bad: #e0675c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161b; --surface: #181d23; --fg: #e3e7ec; --muted: #98a2ae; --line: #2b323b; --code-bg: #212831;
+  --accent: #7cb4dd; --s1: #4fc2b2; --s2: #e0a24f; --s3: #9a9ff2; --s4: #ec7fb0; --m: #7d8794;
+  --ok: #6fcf93; --ok-bg: #1c3326; --bad: #f08a80; --bad-bg: #3a2220; --todo-bg: #252c35;
+  --cell-ok: #2f3843; --cell-bad: #e0675c; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 16px/1.65 var(--f-body); }
+.page { max-width: 880px; margin: 0 auto; padding-block: 48px 96px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-head); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 5vw, 2.7rem); margin: 0 0 12px; letter-spacing: -0.01em; }
+h2 { font-size: 1.6rem; margin: 64px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.15rem; margin: 36px 0 8px; }
+p, li { max-width: 68ch; }
+p { margin: 0 0 14px; }
+ul, ol { padding-left: 1.3em; margin: 0 0 14px; }
+li { margin-bottom: 4px; }
+a { color: var(--accent); }
+a:focus-visible, video:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--f-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; font: 13px/1.6 var(--f-mono); }
+pre code { background: none; padding: 0; font-size: inherit; }
+.muted { color: var(--muted); }
+.lede { font-size: 1.1rem; color: var(--muted); max-width: 64ch; }
+
+.meta { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 24px 0 8px; padding: 14px 0; border-block: 1px solid var(--line);
+  font: 13px/1.4 var(--f-mono); color: var(--muted); }
+.meta b { display: block; font: 500 1.25rem/1.3 var(--f-mono); color: var(--fg); }
+nav.toc { font-size: 0.95rem; margin-top: 18px; }
+nav.toc ol { columns: 2 220px; margin: 0; }
+
+.tbl { overflow-x: auto; margin: 6px 0 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); white-space: nowrap; }
+td.n, th.n { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.hl td { background: var(--surface); font-weight: 500; }
+tr.dim td { color: var(--muted); }
+
+.pill { display: inline-block; font: 500 0.75rem/1.5 var(--f-mono); padding: 0 7px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.bad { color: var(--bad); background: var(--bad-bg); }
+.pill.todo { color: var(--muted); background: var(--todo-bg); }
+
+figure { margin: 0; }
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px 8px; min-width: 0; }
+.chart.wide { margin: 16px 0 18px; }
+.chart figcaption { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.tick { fill: var(--muted); font: 11px var(--f-mono); }
+.rl { fill: var(--fg); font: 500 12.5px var(--f-body); }
+.rs { fill: var(--muted); font: 11px var(--f-body); }
+.val { fill: var(--fg); font: 500 12px var(--f-mono); }
+.line { fill: none; stroke-width: 2; }
+.line.dash { stroke-dasharray: 5 4; }
+.line.s1, .ci.s1 { stroke: var(--s1); } .line.s2, .ci.s2 { stroke: var(--s2); }
+.line.s3, .ci.s3 { stroke: var(--s3); } .line.s4, .ci.s4 { stroke: var(--s4); } .ci.m { stroke: var(--m); }
+.dot.s1 { fill: var(--s1); } .dot.s2 { fill: var(--s2); } .dot.s3 { fill: var(--s3); } .dot.s4 { fill: var(--s4); } .dot.m { fill: var(--m); }
+.ci { stroke-width: 2; }
+.cell.ok { fill: var(--cell-ok); } .cell.bad { fill: var(--cell-bad); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 12.5px var(--f-mono); color: var(--muted); margin: 10px 0 0; }
+.sw { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid; vertical-align: middle; margin-right: 6px; }
+.sw.dash { border-top-style: dashed; }
+.sw.s1 { border-color: var(--s1); } .sw.s2 { border-color: var(--s2); } .sw.s3 { border-color: var(--s3); } .sw.s4 { border-color: var(--s4); }
+
+.rollouts { margin: 22px 0 8px; }
+.rollouts h4 { font: 600 0.8rem/1.4 var(--f-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 10px; }
+.clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.clips + .clips { margin-top: 16px; }
+.clip { min-width: 0; }
+.clip video { width: 100%; aspect-ratio: 2 / 1; max-width: 100%; display: block; background: #000; border-radius: 4px; }
+.clip figcaption { font-size: 0.82rem; margin-top: 6px; line-height: 1.5; }
+.clip figcaption .muted { display: block; font-size: 0.78rem; }
+
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 14px 0 20px; }
+.flow div { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 0.86rem; background: var(--surface); min-width: 0; }
+.flow div.in { border-color: var(--s4); border-width: 2px; }
+.flow b { display: block; font: 600 0.72rem/1.4 var(--f-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 4px; }
+
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; color: var(--muted); font-size: 0.93rem; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<main class="page">
+<header>
+  <h1>Specialist vs Generalist on LIBERO</h1>
+  <p class="lede">One small ACT policy per task, compared against one SmolVLA policy that learns all tasks and reads the instruction. Same demonstrations, same simulator, same evaluation protocol. A second track takes the specialists to TensorRT for an embedded GPU.</p>
+  <div class="meta">
+    <span>specialists evaluated<b>8 / 8</b></span>
+    <span>generalist<b>not started</b></span>
+    <span>TensorRT, desktop<b>FP16 + INT8</b></span>
+    <span>TensorRT, Jetson<b>next</b></span>
+    <span>last updated<b>2026-11-22</b></span>
+  </div>
+  <nav class="toc" aria-label="Contents">
+    <ol>
+      <li><a href="#idea">The question</a></li>
+      <li><a href="#dataset">Dataset and task selection</a></li>
+      <li><a href="#setup">Specialist setup</a></li>
+      <li><a href="#training">Training summary</a></li>
+      <li><a href="#results">Specialist results</a></li>
+      <li><a href="#object">Object suite: two training rounds</a></li>
+      <li><a href="#goal-spatial">Goal and spatial suites</a></li>
+      <li><a href="#long">Long-horizon suite</a></li>
+      <li><a href="#deploy">TensorRT deployment</a></li>
+      <li><a href="#next">Status and next steps</a></li>
+      <li><a href="#reproduce">Reproducing</a></li>
+    </ol>
+  </nav>
+</header>
+
+<section>
+<h2 id="idea">1. The question</h2>
+<p>There are two common ways to make a robot do several manipulation tasks. The first is to train one policy per task. Each policy is small, trains in under half an hour and only has to be good at one thing, but it cannot reuse anything it learned on other tasks, and it has no idea what it is being asked to do beyond what it sees. The second is to train a single, larger policy on all tasks at once and tell it which task to perform with a language instruction. That model shares data across tasks and can be steered by text, at the price of more parameters, slower training and slower inference.</p>
+<p>This project measures that trade-off on LIBERO with two concrete models:</p>
+<div class="tbl"><table>
+  <thead><tr><th></th><th>Specialist</th><th>Generalist</th></tr></thead>
+  <tbody>
+    <tr><td>Model</td><td>ACT (Action Chunking Transformer)</td><td>SmolVLA</td></tr>
+    <tr><td>Parameters</td><td>51.6 M</td><td>~450 M</td></tr>
+    <tr><td>Models trained</td><td>8, one per task</td><td>1, shared by all tasks</td></tr>
+    <tr><td>Inputs</td><td>2 camera images + robot state</td><td>2 camera images + robot state + instruction</td></tr>
+    <tr><td>Training data</td><td>demos of its own task</td><td>demos of all 8 tasks</td></tr>
+  </tbody>
+</table></div>
+<p>The comparison covers four things: per-task success rate, data efficiency (10, 25 or all demos per task), robustness to scene changes the demos did not contain (shifted objects, noisy actions), and cost (training time, inference speed). Cost includes what it takes to run each policy on robot-side hardware, which is why the deployment track in section 9 exists.</p>
+</section>
+
+<section>
+<h2 id="dataset">2. Dataset and task selection</h2>
+<p>All data comes from <code>lerobot/libero</code>, LeRobot's port of the LIBERO benchmark, pinned to revision <code>a1aaacb</code>. It contains 1,693 human teleoperated demonstrations (273,465 frames) of a Franka Panda arm in a robosuite / MuJoCo kitchen and living-room scene, covering 40 tasks grouped into four suites of ten.</p>
+
+<h3>What one frame contains</h3>
+<div class="tbl"><table>
+  <thead><tr><th>Key</th><th class="n">Shape</th><th>Content</th></tr></thead>
+  <tbody>
+    <tr><td><code>observation.images.image</code></td><td class="n">256×256×3</td><td>scene camera</td></tr>
+    <tr><td><code>observation.images.image2</code></td><td class="n">256×256×3</td><td>wrist camera</td></tr>
+    <tr><td><code>observation.state</code></td><td class="n">8</td><td>gripper position (3), orientation as axis-angle (3), finger joints (2)</td></tr>
+    <tr><td><code>action</code></td><td class="n">7</td><td>change in position (3), change in orientation (3), gripper command (−1 open, +1 close)</td></tr>
+    <tr><td><code>task</code></td><td class="n">text</td><td>the instruction, e.g. “pick up the butter and place it in the basket”</td></tr>
+  </tbody>
+</table></div>
+<p>One frame corresponds to one simulator control step. The dataset metadata says 10 frames per second, but the LIBERO simulator steps at 20 Hz, so in simulated time a demo of 160 frames lasts 8 seconds. Durations in this report are given in steps, or in simulated seconds at 20 Hz. Demos of the same task are interleaved with other tasks in the file, so episodes are always selected by task id rather than by position.</p>
+
+<h3>The four suites</h3>
+<div class="tbl"><table>
+  <thead><tr><th>Suite</th><th>What varies between its tasks</th><th class="n">Demos</th><th class="n">Frames</th><th class="n">Mean length</th><th class="n">Range</th></tr></thead>
+  <tbody>{{SUITE_ROWS}}</tbody>
+</table></div>
+<p>The suites differ in more than difficulty. The long-horizon suite has demos twice as long as the others, and the robot's starting height differs between suites (the gripper starts around 0.26 m in <code>libero_object</code> and around 1.17 m in <code>libero_goal</code>). Both matter for the generalist, which has to share one set of normalisation statistics across all of them. The specialists use the same whole-dataset statistics so that the two sides see identically scaled inputs.</p>
+
+<h3>Two ids for every task</h3>
+<p>Each task has a number in the dataset (<code>task_index</code>, 0–39) and a different address in the simulator (suite name plus a task id 0–9). The two orders do not match. Butter, for example, is <code>task_index</code> 27 in the data and task 6 of <code>libero_object</code> in the simulator. The mapping is stored in <code>src/aloha_libero_exp/tasks.py</code> and was verified by comparing instruction strings on both sides. Getting this wrong does not crash anything; the model is simply evaluated on a different task and scores close to zero.</p>
+
+<h3>How the eight tasks were chosen</h3>
+<p>Two tasks were picked from each suite. Each pair targets one specific ability, so that if the generalist and the specialists perform differently on a pair, the cause can be narrowed down.</p>
+<ul>
+  <li><b>Goal: reading the instruction.</b> “Put the bowl on the stove” and “put the bowl on the plate” start from the same scene with the same object. Only the target word changes. A specialist never needs to read; the generalist must, or it will mix the two up.</li>
+  <li><b>Spatial: spatial grounding.</b> Both instructions describe a black bowl relative to the ramekin (“between the plate and the ramekin”, “next to the ramekin”), and there are two identical bowls in the scene.</li>
+  <li><b>Object: recognition and grasp precision.</b> Cream cheese and butter are both small boxes of similar size, placed among other groceries.</li>
+  <li><b>Long (libero_10): long horizon.</b> Each task chains two sub-goals (turn a stove knob and then place the moka pot; two pick-and-places in a row), so small errors have time to accumulate.</li>
+</ul>
+<p>Two further constraints applied. Every task has at least 41 demos, so the data-efficiency runs (10, 25 and all demos) are possible with nested subsets: the 10-demo set is contained in the 25-demo set, which is contained in the full set. The selection also spans task length, from about 100 steps (goal, spatial) to about 265 steps (long).</p>
+<div class="tbl"><table>
+  <thead><tr><th>Key</th><th>Suite</th><th class="n">Sim / data id</th><th>Instruction</th><th class="n">Demos</th><th class="n">Mean len</th><th class="n">ACT</th></tr></thead>
+  <tbody>{{TASK_ROWS}}</tbody>
+</table></div>
+</section>
+
+<section>
+<h2 id="setup">3. Specialist setup</h2>
+<p>Each specialist is a standard LeRobot ACT model trained from scratch, apart from an ImageNet-pretrained ResNet-18 image encoder, on all demos of one task. Settings live in one JSON file (<code>configs/libero/act_specialist.json</code>), and every run saves a copy of the exact config it used together with the list of demo episodes.</p>
+<div class="tbl"><table>
+  <thead><tr><th>Group</th><th>Setting</th><th>Value</th></tr></thead>
+  <tbody>
+    <tr><td>Data</td><td>demos per task</td><td>all (41–49 depending on the task)</td></tr>
+    <tr><td></td><td>normalisation</td><td>mean / std over the whole dataset, for images, state and actions</td></tr>
+    <tr><td>Optimisation</td><td>steps × batch</td><td>30,000 × 8 (20–55 passes over one task's data, depending on its size)</td></tr>
+    <tr><td></td><td>optimiser</td><td>AdamW, lr 1e-5 (backbone 1e-5), weight decay 1e-4, grad clip 10</td></tr>
+    <tr><td>Model</td><td>backbone</td><td>ResNet-18, ImageNet weights</td></tr>
+    <tr><td></td><td>transformer</td><td>d<sub>model</sub> 512, 8 heads, FFN 3200, 4 encoder / 1 decoder layers, dropout 0.1</td></tr>
+    <tr><td></td><td>CVAE</td><td>latent 32, 4 encoder layers, KL weight 10</td></tr>
+    <tr><td></td><td>chunk size</td><td>20 steps (1 s); cream cheese and butter run 1: 50 (2.5 s)</td></tr>
+    <tr><td>Hardware</td><td>GPU / CPU</td><td>RTX 5060 Ti 16 GB / i7-14700F</td></tr>
+    <tr><td></td><td>speed</td><td>≈ 18 steps/s, 27–28 min per run</td></tr>
+  </tbody>
+</table></div>
+<p>The chunk size changed during the project. The first two runs (cream cheese, butter run 1) used ACT's default of 50. Butter needed a second run, and 20 worked better there (section 6), so the remaining six tasks were trained with 20 from the start. Cream cheese was already at 98% and has not been retrained.</p>
+
+<h3>Evaluation protocol</h3>
+<ul>
+  <li><b>Scenes.</b> LIBERO ships 50 fixed starting layouts per task. Episode <i>i</i> uses layout <i>i</i>, so every model is tested on exactly the same 50 scenes and results are comparable with published numbers.</li>
+  <li><b>Success.</b> Decided by LIBERO's own goal check, for example “butter inside the basket region”. The episode stops on success or at the suite's time limit: 280 steps for spatial and object, 300 for goal, 520 for long.</li>
+  <li><b>Uncertainty.</b> Every success rate is reported with a 95% Wilson interval. With 50 episodes that interval is about ±12 points in the middle of the range, so differences smaller than that should not be read as real.</li>
+  <li><b>Failure stage.</b> The simulator only reports pass or fail. To see where an episode went wrong, the evaluation script tracks the task's first object and the gripper and assigns a rough stage: <i>never reached</i> (gripper never came within 5 cm of the object), <i>not lifted</i> (reached but the object never rose 3 cm) or <i>not placed</i> (lifted but not delivered). These thresholds are diagnostics, not part of the benchmark, and for the two-step long tasks they only describe the first object.</li>
+  <li><b>Execution.</b> ACT predicts a chunk of future actions from each observation. How those predictions are turned into motion is set at evaluation time: either execute the first 10 and predict again (<i>re-plan every 10</i>), or predict at every step and average all predictions that cover the current step (<i>temporal ensembling</i>). This choice turned out to matter a great deal (sections 6 and 5).</li>
+</ul>
+</section>
+
+<section>
+<h2 id="training">4. Training summary</h2>
+{{FIG_L1}}
+{{LEGEND}}
+<div class="tbl"><table>
+  <thead><tr><th>Run</th><th class="n">Chunk</th><th class="n">Demos</th><th class="n">Frames</th><th class="n">Final L1</th><th class="n">Time</th><th class="n">Success</th></tr></thead>
+  <tbody>{{TRAIN_ROWS}}</tbody>
+</table></div>
+<p class="muted">Final L1 is the mean over the last 1,000 steps, in normalised action units.</p>
+<p>All runs follow the same shape: L1 falls from about 0.7 to below 0.2 in the first 5k steps, then slowly towards 0.08–0.13. The two long-horizon tasks end highest (0.10 and 0.13). They have the most frames, so 30k steps cover their data fewer times, and their demos contain more variation between operators over a longer task.</p>
+<p>Training loss is a poor predictor of success. Butter run 2 ended with a higher L1 than butter run 1 and is the better policy by 20 points; <code>long_soup_cheese</code> has the highest loss and still succeeds 80% of the time, the same as butter. Only the simulator result is used to compare models.</p>
+<p>In every run the KL term of the CVAE collapses to around 10<sup>−4</sup>, meaning the latent carries almost no information and the decoder acts as a deterministic policy. ACT feeds a zero latent at inference anyway, so this does not affect evaluation, and it means the deployed network does not need the CVAE encoder at all (section 9).</p>
+</section>
+
+<section>
+<h2 id="results">5. Specialist results</h2>
+{{FIG_ALL}}
+<div class="tbl"><table>
+  <thead><tr><th>Task</th><th>Suite</th><th>Execution</th><th class="n">Success</th><th class="n">95% CI</th><th class="n">Never reached</th><th class="n">Not lifted</th><th class="n">Not placed</th><th class="n">Steps: policy / demos</th></tr></thead>
+  <tbody>{{OVERVIEW_ROWS}}</tbody>
+</table></div>
+<p>Six of the eight specialists are at 92% or above, and both goal tasks are at 50/50. The two weakest tasks, butter and soup-and-cheese, sit at 80%, and they are weak for different reasons: butter is a precise grasp on a flat box, soup-and-cheese is a long sequence where the second half goes wrong. The last column compares the mean length of successful episodes with the mean demo length. Every specialist finishes its successful episodes 9–23% faster than the demos. The policy reproduces the operators' motion without their pauses and hesitations.</p>
+<p class="note">The execution setting is not the same for every row. The six tasks trained with chunk 20 from the start were evaluated with temporal ensembling (coefficient 0.01); the two object tasks with re-planning every 10. On butter, the same chunk-20 checkpoint scored 80% with re-planning and 52% with ensembling, so the setting can matter by tens of points. Before the specialist numbers are compared against SmolVLA, all eight will be evaluated under one setting.</p>
+</section>
+
+<section>
+<h2 id="object">6. Object suite: two training rounds</h2>
+
+<h3>Cream cheese</h3>
+<p><i>“Pick up the cream cheese and place it in the basket.”</i> <code>libero_object</code> task 1, 45 demos, mean demo length 142 steps.</p>
+<p>This task needed one training run. The first evaluation, however, used the config's default execution setting: execute all 50 predicted actions, then predict again. That gave 1 success in 50 episodes. The same checkpoint, run so that it predicts again after every 10 actions, succeeded in 49 of 50.</p>
+{{FIG_CC}}
+<p>A 50-action chunk is 50 control steps, 2.5 seconds of motion, carried out without looking at the cameras. Small errors in the approach build up over that time, and grasping a box a few centimetres wide does not leave room for them. Predicting again every 10 actions lets the model correct its path from a fresh image. The learned policy was fine; the execution setting was the problem. The one remaining failure (layout 45) reached the box and closed the gripper 12 times without lifting it.</p>
+<div class="rollouts">
+  <h4>Rollouts · cream cheese · chunk 50, re-plan every 10 · scene camera left, wrist camera right</h4>
+  {{VID_CC}}
+</div>
+
+<h3>Butter, run 1: chunk size 50</h3>
+<p><i>“Pick up the butter and place it in the basket.”</i> <code>libero_object</code> task 6, 45 demos, mean demo length 158 steps. The butter box is flatter than the cream cheese and its demos are about 16 steps longer.</p>
+<p>With the same config as cream cheese and re-planning every 10 actions, the policy succeeded in 30 of 50 episodes. All 20 failures ran into the 280-step limit. In those episodes the gripper got to within about 3 cm of the butter and closed about 8 times, against about 2 times in successful episodes: the robot finds the butter, the grasp slips and it tries again until time runs out. Successful episodes took 180 steps on average, so a missed first grasp leaves little time for a second attempt.</p>
+<p>Two execution changes were tried on the same checkpoint. Re-planning every 5 actions gave 26/50, within the uncertainty of the 10-action result. Temporal ensembling with the usual coefficient of 0.01 dropped success to 7/50. With ensembling, each executed action is a weighted average of every earlier prediction for that time step. With a chunk of 50 that is up to 50 predictions spread over the last 2.5 seconds, almost equally weighted (at 0.01 the oldest prediction gets weight 1.0 and the newest 0.61). The prediction made from close range is diluted by older ones made from further away, and after a missed grasp the older predictions that said “close” keep the gripper shut. Failed episodes under ensembling show about one gripper close and no retries. The coefficient is ACT's default and was not tuned for this setup.</p>
+
+<h3>Butter, run 2: chunk size 20</h3>
+<p>Both observations point at the same thing: a 50-step chunk is too long for this task. The model was retrained with <code>chunk_size</code> 20 (one second) and everything else unchanged. Re-planning every 10 of the 20 predicted actions, it succeeded in 40 of 50 episodes. Successful episodes became faster (140 steps instead of 180) and the closest approach to the butter improved from 2.1 cm to 1.5 cm. Temporal ensembling also did better with the shorter chunk (26/50), but it still trails plain re-planning.</p>
+{{FIG_B}}
+<p>The remaining failures are concentrated. Eight layouts fail under both checkpoints (2, 12, 19, 21, 25, 28, 34 and 36); run 2 fixed 12 of run 1's 20 failures and added 2 new ones.</p>
+<div class="rollouts">
+  <h4>Rollouts · butter run 1 · chunk 50, re-plan every 10</h4>
+  {{VID_B1}}
+</div>
+<div class="rollouts">
+  <h4>Rollouts · butter run 2 · chunk 20, re-plan every 10</h4>
+  {{VID_B2}}
+</div>
+</section>
+
+<section>
+<h2 id="goal-spatial">7. Goal and spatial suites</h2>
+<p>These four tasks were trained once each with chunk 20 and evaluated with temporal ensembling. All four are short (78–110 steps per successful episode) and none of them needed a second round.</p>
+<p><b>Goal.</b> Both bowl tasks succeeded in all 50 layouts, in 87 (stove) and 78 (plate) steps, faster than the demos. For a specialist these are the easiest tasks in the set: one object, a large target, and the policy never has to decide which target is meant, because it only ever saw one. That is exactly the decision the generalist will have to make from the instruction, which makes this pair the most direct test of language conditioning in the comparison.</p>
+<p><b>Spatial.</b> 49/50 for the bowl between the plate and the ramekin, 47/50 for the bowl next to the ramekin. The failures are placement problems rather than wrong-bowl problems: one episode holds the bowl over the plate and never lets go, one leaves it on the plate rim, and one hovers over the bowls at the back of the table without lifting either. As with the goal pair, the specialist sees only one bowl configuration per task, so the spatial wording only becomes a challenge for the generalist.</p>
+<div class="rollouts">
+  <h4>Rollouts · goal · bowl on the stove (first two), bowl on the plate (last two)</h4>
+  {{VID_GOAL}}
+</div>
+<div class="rollouts">
+  <h4>Rollouts · spatial · between plate and ramekin (first two), next to the ramekin (last three)</h4>
+  {{VID_SPATIAL}}
+</div>
+</section>
+
+<section>
+<h2 id="long">8. Long-horizon suite</h2>
+<p>Both tasks chain two sub-goals within a 520-step limit, and both were trained once with chunk 20 and evaluated with temporal ensembling.</p>
+<p><b>Stove and moka pot</b> (“turn on the stove and put the moka pot on it”): 46/50, successful episodes in 240 steps against 265 for the demos. In all four failures the first sub-goal is completed: the burner turns red. The arm then moves towards the pot but ends up in a twisted pose next to it and never grasps it. The failure-stage label (“never reached”, gripper 8–10 cm from the pot) fits this.</p>
+<p><b>Soup and cream cheese</b> (“put both the alphabet soup and the cream cheese box in the basket”): 40/50, the weakest task together with butter. Successful episodes take 236 steps. The failures happen around the basket: the soup is dropped on the rim and rolls off, or the soup goes in and the arm then knocks the basket over while going for the cream cheese. These are contact problems in the second half of the task, the kind of compounding error the long suite was chosen to expose. The stage labels here only follow the soup, so the 5 “not lifted” episodes may include cases where the arm went for the cheese first.</p>
+<div class="rollouts">
+  <h4>Rollouts · stove + moka pot (first three), soup + cream cheese (last three)</h4>
+  {{VID_LONG}}
+</div>
+</section>
+
+<section>
+<h2 id="deploy">9. TensorRT deployment</h2>
+<p>A policy that only runs on a desktop GPU is half a result. The target here is an NVIDIA Jetson Orin Nano (8 GB shared memory, Ampere GPU with FP16 and INT8 tensor cores, no FP8), the kind of computer that sits on a robot. The question is whether the policy's actions, and more importantly its success rate, survive conversion to TensorRT and reduced precision. The whole chain was first built and validated on the desktop, using the cream cheese specialist (98%) as the test model. The Jetson run is the next step.</p>
+
+<h3>What goes into the engine</h3>
+<div class="flow">
+  <div><b>Before, on the CPU side</b>simulator observation → two flipped 256×256 images and the 8-d state; normalisation with the dataset mean / std</div>
+  <div class="in"><b>Inside the engine</b>ResNet-18 on both cameras → tokens → 4 encoder layers → 1 decoder layer → action head. Output: 50 normalised actions</div>
+  <div><b>After</b>un-normalise; keep the action queue, re-plan every 10 or ensemble, exactly as in PyTorch</div>
+</div>
+<p>Only the network is exported. The CVAE encoder is left out, since inference feeds a zero latent, and the pre- and post-processing stay in the same LeRobot code that the PyTorch runs use. A run on the engine therefore differs from a PyTorch run in one place only: the numbers coming out of the network.</p>
+
+<h3>Steps and what each one showed</h3>
+<ol>
+  <li><b>ONNX export</b> (opset 18, 139 MB). Parity with PyTorch on 64 held-out frames from demos the calibration never sees: maximum difference 6×10<sup>−6</sup>, no gripper sign changes.</li>
+  <li><b>FP16 engine.</b> The first build looked fine by every build-time measure and was badly wrong: mean action error 0.49 and 142 gripper sign flips out of 640 executed actions. The cause was one block. TensorRT 11.5's fused FP16 attention kernel computes the decoder cross-attention (50 queries over 130 keys) incorrectly on this GPU, while onnxruntime runs the same FP16 graph correctly. Keeping that block in FP32 (about 2% of the compute) brought the error down to 7×10<sup>−4</sup> with no flips. This is the strongest argument for a parity check on real frames before anything is run closed-loop.</li>
+  <li><b>INT8 engines.</b> The network is divided into ten groups (G1 ResNet stem + layer1, G2 layer2, G3 layer3, G4 layer4, G5 input projections, G6 encoder attention, G7 encoder FFN, G8 decoder cross-attention, G9 decoder FFN, G10 action head). <code>int8_planned</code> quantises the five groups expected to be safe and keeps the rest FP16; <code>int8_all</code> quantises everything as a worst case. Calibration uses 256 frames from demos 5–45 with entropy calibration (TensorRT Model Optimizer, explicit Q/DQ).</li>
+</ol>
+<div class="tbl"><table>
+  <thead><tr><th>Plan</th><th>INT8 groups</th><th class="n">Size</th><th class="n">Latency (desktop)</th><th class="n">Mean error</th><th class="n">p99 error</th><th class="n">Gripper flips</th></tr></thead>
+  <tbody>{{PLAN_ROWS}}</tbody>
+</table></div>
+<p class="muted">Errors are on the 10 executed actions of each of 64 held-out frames, in normalised action units, against PyTorch FP32. Latency is the network alone at batch 1 on the RTX 5060 Ti; Jetson numbers will be different.</p>
+
+<h3>Closed-loop result</h3>
+<p>Open-loop error says how far each action is off. It does not say whether the robot still puts the cheese in the basket, so every precision plan was also run on the 50 benchmark layouts. Two PyTorch control runs frame the result. Running PyTorch twice gives identical episodes, step for step, so the simulator and the policy are deterministic and any change comes from the backend. Adding Gaussian noise to PyTorch's actions shows how sensitive the closed loop is to perturbations of a known size.</p>
+{{FIG_DEP}}
+<div class="tbl"><table>
+  <thead><tr><th>Backend</th><th class="n">Mean error</th><th class="n">Success</th><th class="n">95% CI</th><th class="n">Steps (successes)</th><th class="n">Episodes changed</th></tr></thead>
+  <tbody>{{DEP_ROWS}}</tbody>
+</table></div>
+<p class="muted">“Episodes changed” counts layouts whose episode length differs from the PyTorch reference, i.e. how many trajectories the backend altered at all. The noise rows add noise in raw action units, the error column is in normalised units.</p>
+{{FIG_STRIP}}
+<p>Three things stand out:</p>
+<ul>
+  <li><b>The success counts cannot separate the backends.</b> PyTorch is at 49/50, the engines at 43–45/50, and every engine's interval overlaps PyTorch's. Fifty episodes are not enough to tell 90% from 98% with confidence.</li>
+  <li><b>The closed loop is chaotic.</b> Noise of 0.0005, about the size of the FP16 error, already changes 26 of the 50 trajectories while leaving the outcome unchanged. The engines alter 34–43 trajectories, and their failures land on different layouts from PyTorch's single failure and from each other. Small numeric differences reshuffle which episodes fail rather than breaking one particular skill. Layout 8 is the exception, failing under both FP16 and INT8-planned while succeeding in PyTorch, and is worth watching.</li>
+  <li><b>INT8 is measurably slower.</b> Successful episodes take 136–137 steps with INT8 against 125–126 with PyTorch and FP16. That is a consistent 10% slowdown, more hesitation and correction in the motion, and it shows up even where the success count does not.</li>
+</ul>
+<p>On the desktop, FP16 is the deployment choice: 7× faster than PyTorch, with action errors far below anything the closed loop reacts to. INT8 saves another 5–12% of latency and 13–25 MB of engine size, which does not pay for the slower episodes. Whether that holds on the Jetson, where memory bandwidth is much tighter, is one of the things the next step measures.</p>
+<div class="rollouts">
+  <h4>Rollouts · cream cheese on TensorRT · FP16 (first two), INT8 planned (last two)</h4>
+  {{VID_DEP}}
+</div>
+
+<h3>Next: Jetson Orin Nano</h3>
+<p>The aim is to show that the actions computed on the Jetson replicate the desktop's, first frame by frame and then in closed loop. The steps:</p>
+<ol>
+  <li><b>Move ONNX, not engines.</b> A TensorRT engine is tied to the GPU and TensorRT version that built it. The FP16 and INT8 ONNX files are copied to the Jetson and engines are built there with the TensorRT version JetPack provides. The FP32 cross-attention override travels with the ONNX file; whether the Jetson's TensorRT has the same kernel problem is checked in the next step rather than assumed.</li>
+  <li><b>Open-loop replication.</b> The 64 held-out frames and the desktop PyTorch FP32 outputs are saved to a file. The Jetson engines run on the same inputs and are compared on the same measures as above: mean and p99 error on executed actions, gripper sign flips. Expected: FP16 on the Jetson close to FP16 on the desktop (about 7×10<sup>−4</sup>).</li>
+  <li><b>Closed-loop replication, hardware in the loop.</b> The simulator stays on the desktop. At every policy step it sends the two images and the state to the Jetson over Ethernet; the Jetson runs pre-processing, the engine and post-processing and returns the action. Same 50 layouts, same protocol, compared against the desktop run of the same precision on success, failing layouts and steps per success.</li>
+  <li><b>Timing and memory.</b> Engine latency, full policy step (pre-processing, engine, post-processing) and network round trip, measured at the Jetson's power modes, plus peak memory. At LIBERO's 20 Hz control rate one step has a 50 ms budget. Re-planning every 10 actions calls the network twice a second; temporal ensembling calls it every step, so the execution setting changes the compute budget by a factor of ten.</li>
+</ol>
+<div class="tbl"><table>
+  <thead><tr><th>Check</th><th>Pass if</th></tr></thead>
+  <tbody>
+    <tr><td>Open-loop, FP16</td><td>mean error within 2× of the desktop FP16 engine, no gripper flips</td></tr>
+    <tr><td>Closed-loop success</td><td>inside the 95% interval of the desktop run of the same precision</td></tr>
+    <tr><td>Steps per success</td><td>within 5% of the desktop run of the same precision</td></tr>
+    <tr><td>Policy step latency</td><td>p99 under 50 ms, including pre- and post-processing</td></tr>
+  </tbody>
+</table></div>
+<p>After ACT, the same pipeline will be applied to SmolVLA. Its ~450 M parameters are where reduced precision should matter most on an 8 GB device.</p>
+</section>
+
+<section>
+<h2 id="next">10. Status and next steps</h2>
+<ul>
+  <li>Re-evaluate all eight specialists under one execution setting, and retrain cream cheese with chunk 20 so all specialists share one config.</li>
+  <li>TensorRT on the Jetson Orin Nano: open-loop and hardware-in-the-loop replication of the cream cheese engines (section 9).</li>
+  <li>Data-efficiency runs with 10 and 25 demos per task.</li>
+  <li>SmolVLA: a short memory and speed check on the 16 GB GPU, then one run on all eight tasks (361 demos, 55,684 frames).</li>
+  <li>Robustness: shifted objects and action noise, using the evaluation script's scene options.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="reproduce">11. Reproducing</h2>
+<pre><code># train one specialist (settings in the JSON file)
+python scripts/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+
+# evaluate on the 50 fixed layouts, save 3 success and 3 failure videos (re-planning every 10)
+python scripts/demo_libero.py --task object_butter \
+    --checkpoint outputs/train_libero/act_object_butter_alldemos_chunk20_seed0_run2/checkpoints/last/pretrained_model \
+    --m 50 --n 3 --n-action-steps 10 --temporal-ensemble-coeff none
+
+# export to ONNX, build FP16 / INT8 engines, compare with PyTorch
+python scripts/export_act_onnx.py --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model
+python scripts/quantise_act.py --export-dir outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000
+
+# closed loop on an engine
+python scripts/demo_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
+    --n-action-steps 10 --temporal-ensemble-coeff none \
+    --engine outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000/fp16/act_fp16.engine</code></pre>
+<p class="muted">Each evaluation writes <code>episodes.csv</code> (one row per episode with outcome, failure stage, object and gripper measurements), <code>summary.json</code> and the videos.</p>
+</section>
+</main>

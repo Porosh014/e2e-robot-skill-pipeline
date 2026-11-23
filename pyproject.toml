@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aloha-act-eval"
+version = "0.1.0"
+description = "Data -> train -> eval -> analysis loop for ACT on the ALOHA MuJoCo sim, built on LeRobot."
+requires-python = ">=3.10"
+dependencies = [
+    "lerobot[aloha]==0.4.4",
+    "tensorboard>=2.20",
+    "matplotlib>=3.9",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

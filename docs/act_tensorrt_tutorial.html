@@ -1,0 +1,581 @@
+<title>ACT on TensorRT</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one reading column (~72ch) with wider breakout panels for code, tables and the pipeline rail; five anchored parts. Same family as "Quantising ACT". */
+:root {
+  --bg: #f5f6fa; --surface: #ffffff; --fg: #1a1e2c; --muted: #596075; --line: #dce0ea;
+  --accent: #2c56c9;
+  --fp32: #5f6b80; --fp16: #0d8487; --int8: #b25a06; --bad: #b42335; --good: #1d7f43;
+  --code-bg: #f0f2f8; --c-kw: #7a3fd0; --c-str: #1d7f43; --c-com: #7b8296; --c-num: #b25a06; --c-fn: #2c56c9;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1220; --surface: #171b2d; --fg: #e5e8f2; --muted: #9aa1b7; --line: #2a3047;
+  --accent: #82a0ff;
+  --fp32: #9aa6ba; --fp16: #33cdbb; --int8: #f0a847; --bad: #ff7b8a; --good: #4fc982;
+  --code-bg: #121627; --c-kw: #c4a2ff; --c-str: #7fd8a0; --c-com: #7d849b; --c-num: #f0a847; --c-fn: #82a0ff;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1220; --surface: #171b2d; --fg: #e5e8f2; --muted: #9aa1b7; --line: #2a3047;
+  --accent: #82a0ff;
+  --fp32: #9aa6ba; --fp16: #33cdbb; --int8: #f0a847; --bad: #ff7b8a; --good: #4fc982;
+  --code-bg: #121627; --c-kw: #c4a2ff; --c-str: #7fd8a0; --c-com: #7d849b; --c-num: #f0a847; --c-fn: #82a0ff;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15.5px/1.65 var(--body); }
+.page { max-width: 1000px; margin: 0 auto; padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.prose { max-width: 72ch; }
+h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2.3rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.65rem; margin-top: 8px; }
+h3 { font-size: 1.15rem; margin-top: 36px; margin-bottom: 8px; }
+h4 { font-size: 1rem; margin: 0 0 6px; }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); padding: 1px 5px; border-radius: 4px; }
+.eyebrow { font: 600 0.75rem/1 var(--body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.08rem; color: var(--muted); margin-top: 14px; }
+header.top { display: grid; gap: 10px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+nav.parts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+nav.parts a { text-decoration: none; color: var(--fg); border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; }
+nav.parts a:hover, nav.parts a:focus-visible { border-color: var(--accent); outline: none; }
+nav.parts b { color: var(--accent); font-family: var(--mono); font-weight: 500; margin-right: 6px; }
+section.part { padding-top: 52px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 18px 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 0.78rem; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.mono, .mono { font-family: var(--mono); font-size: 0.84em; }
+tr:last-child td { border-bottom: none; }
+.tag { display: inline-block; font: 500 0.72rem/1.5 var(--mono); padding: 0 7px; border-radius: 999px; border: 1px solid var(--c); color: var(--c); white-space: nowrap; }
+.bad { color: var(--bad); font-weight: 600; }
+.good { color: var(--good); font-weight: 600; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; margin: 18px 0; }
+.note.warn { border-color: var(--int8); }
+.note p:last-child { margin-bottom: 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 18px 0; }
+.grid2 > * { min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+/* code */
+.codeblock { margin: 14px 0 18px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--code-bg); }
+.codeblock .cap { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 7px 14px; border-bottom: 1px solid var(--line);
+  font: 500 0.78rem var(--mono); color: var(--muted); background: color-mix(in srgb, var(--fg) 3%, var(--code-bg)); }
+.codeblock pre { margin: 0; padding: 14px 16px; overflow-x: auto; font: 0.82rem/1.6 var(--mono); color: var(--fg); background: none; }
+.codeblock pre code { background: none; padding: 0; font-size: inherit; }
+.hljs-keyword, .hljs-literal, .hljs-meta .hljs-keyword { color: var(--c-kw); }
+.hljs-string { color: var(--c-str); }
+.hljs-comment { color: var(--c-com); font-style: italic; }
+.hljs-number { color: var(--c-num); }
+.hljs-title, .hljs-title.function_, .hljs-built_in { color: var(--c-fn); }
+.hljs-params, .hljs-variable, .hljs-attr { color: inherit; }
+/* pipeline rail */
+ol.rail { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 0; counter-reset: r; }
+ol.rail > li { counter-increment: r; display: grid; grid-template-columns: 44px 1fr; gap: 14px; position: relative; padding-bottom: 18px; margin: 0; }
+ol.rail > li::before { content: counter(r); width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--accent); color: var(--accent);
+  display: grid; place-items: center; font: 600 1rem/1 var(--display); background: var(--bg); position: relative; z-index: 1; }
+ol.rail > li:not(:last-child)::after { content: ""; position: absolute; left: 16.5px; top: 36px; bottom: 0; width: 1.5px; background: var(--line); }
+ol.rail > li > div { min-width: 0; padding-top: 4px; }
+.rail .file { font: 500 0.85rem var(--mono); color: var(--accent); }
+.rail .out { font: 0.84rem var(--mono); color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* probe bars */
+.probe td.barcell { width: 40%; }
+.pbar { height: 8px; border-radius: 4px; background: var(--c, var(--fp16)); min-width: 2px; }
+.tree { font: 0.82rem/1.65 var(--mono); white-space: pre; overflow-x: auto; margin: 0; padding: 14px 16px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; }
+.tree .c { color: var(--c-com); }
+footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
+@media (max-width: 520px) { h1 { font-size: 1.85rem; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="page">
+<header class="top">
+  <span class="eyebrow">TensorRT learning track · part 2</span>
+  <h1>ACT on TensorRT</h1>
+  <p class="lede prose">How the exported ACT model becomes FP16 and INT8 TensorRT engines, line by line: the code, the FP16 bug we found and fixed on the way, and the exact commands behind every result. Everything here runs on the cream-cheese specialist (30k steps, 98% in PyTorch).</p>
+  <nav class="parts" aria-label="Parts of this page">
+    <a href="#pipeline"><b>1</b>The pipeline</a>
+    <a href="#code"><b>2</b>Code walkthrough</a>
+    <a href="#bug"><b>3</b>The FP16 bug</a>
+    <a href="#commands"><b>4</b>Commands and runs</a>
+    <a href="#results"><b>5</b>Results</a>
+  </nav>
+</header>
+
+<!-- ============================================================ 1 -->
+<section class="part" id="pipeline">
+  <span class="eyebrow">Part 1</span>
+  <h2>The pipeline</h2>
+  <div class="prose">
+    <p>The starting point is <code>act_fp32.onnx</code>, the network-only FP32 model from the export step (two normalised camera images and the 8-number state in, a 50×7 normalised action chunk out). From there, five stages turn it into engines and test them.</p>
+  </div>
+
+  <ol class="rail">
+    <li><div>
+      <h4>Pick the precision of every layer</h4>
+      <div class="file">src/aloha_libero_exp/deploy.py</div>
+      <p>Every Conv / MatMul / Gemm node in the ONNX file is put into one of the groups G1 to G10. A <i>plan</i> lists which groups become INT8. One module (the decoder cross-attention) is forced to stay FP32.</p>
+      <div class="chips"><span class="tag" style="--c: var(--fp16)">fp16</span><span class="tag" style="--c: var(--int8)">int8_planned</span><span class="tag" style="--c: var(--int8)">int8_all</span></div>
+    </div></li>
+    <li><div>
+      <h4>Write the precision into a new ONNX file</h4>
+      <div class="file">scripts/quantise_act.py → to_fp16(), make_int8()</div>
+      <p>FP16: convert the types. INT8: calibrate on real frames, insert quantise/dequantise markers on the chosen layers, then convert the rest to FP16. Both use NVIDIA Model Optimizer (<code>modelopt</code>).</p>
+      <div class="out">→ &lt;plan&gt;/act_&lt;plan&gt;.onnx</div>
+    </div></li>
+    <li><div>
+      <h4>Build the TensorRT engine</h4>
+      <div class="file">src/aloha_libero_exp/trt_engine.py → build_engine()</div>
+      <p>TensorRT reads the ONNX file, fuses layers, picks the fastest kernels for this GPU, and saves the result.</p>
+      <div class="out">→ &lt;plan&gt;/act_&lt;plan&gt;.engine</div>
+    </div></li>
+    <li><div>
+      <h4>Compare actions and measure speed</h4>
+      <div class="file">scripts/quantise_act.py → compare(), latency_ms()</div>
+      <p>The engine and PyTorch FP32 see the same 64 held-out frames. Action errors, gripper sign flips, and latency go into one JSON file.</p>
+      <div class="out">→ quantise_results.json</div>
+    </div></li>
+    <li><div>
+      <h4>Drive the robot with the engine</h4>
+      <div class="file">scripts/demo_libero.py --engine … → trt_engine.use_engine()</div>
+      <p>The engine replaces only ACT's network inside the LeRobot policy. The simulator, pre/post-processing, and action queue are unchanged, so success rates are directly comparable with PyTorch.</p>
+      <div class="out">→ outputs/demo_libero/…_trt-&lt;plan&gt;/episodes.csv, summary.json</div>
+    </div></li>
+  </ol>
+
+  <div class="note">
+    <p><b>The one TensorRT 11 fact that shapes everything:</b> TensorRT 11 only builds <i>strongly typed</i> networks. Older versions had <code>--fp16</code> / <code>--int8</code> switches that let TensorRT choose precisions itself; those are gone. Each layer runs in exactly the type the ONNX file says. So the precision plan is decided in stage 2, and stage 3 is identical for every plan.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="part" id="code">
+  <span class="eyebrow">Part 2</span>
+  <h2>Code walkthrough</h2>
+
+  <h3>2.1 Grouping the layers · deploy.py</h3>
+  <div class="prose">
+    <p>The quantisation tool needs exact node names, like <code>node_Conv_3455</code>. Those names say nothing about which block a node belongs to. Luckily, PyTorch's exporter stores the module path of every node in its metadata:</p>
+  </div>
+  <div class="codeblock"><div class="cap"><span>metadata of node_Conv_3455 in act_fp32.onnx</span></div>
+<pre><code class="language-python">pkg.torch.onnx.name_scopes = ['', 'act', 'act.backbone', 'act.backbone.layer1', 'act.backbone.layer1.0',
+                              'act.backbone.layer1.0.conv1', 'conv2d_1']</code></pre></div>
+  <div class="prose"><p>So a small rule table maps module paths to groups. The order matters: the first matching rule wins, which is how the decoder's self-attention is caught as <code>const</code> before the general decoder rules.</p></div>
+  <div class="codeblock"><div class="cap"><span>src/aloha_libero_exp/deploy.py</span><span>groups and plans</span></div>
+<pre><code class="language-python">PLANS = {
+    "fp16": [],
+    # "expect safe" groups from our discussion; layer2/layer4/decoder FFN still to be tested
+    "int8_planned": ["G1", "G3", "G6", "G7", "G8"],
+    "int8_all": ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"],
+}
+
+def _group_of(scopes: list[str]) -> str | None:
+    s = " ".join(scopes)
+    rules = [
+        ("act.backbone.conv1", "G1"), ("act.backbone.layer1", "G1"), ("act.backbone.layer2", "G2"),
+        ("act.backbone.layer3", "G3"), ("act.backbone.layer4", "G4"),
+        ("act.encoder_img_feat_input_proj", "G5"), ("act.encoder_robot_state_input_proj", "G5"),
+        ("act.encoder_latent_input_proj", "const"),
+        ("act.decoder.layers.0.self_attn", "const"), ("act.decoder.layers.0.multihead_attn", "G8"),
+        ("act.decoder.layers.0.linear", "G9"), ("act.action_head", "G10"),
+    ]
+    for prefix, g in rules:
+        if prefix in s:
+            return g
+    if "act.encoder.layers." in s:
+        return "G6" if ".self_attn" in s else "G7" if ".linear" in s else None
+    return None
+
+def node_groups(model) -> dict[str, str]:
+    """{onnx node name: group} for every Conv / MatMul / Gemm node."""
+    out = {}
+    for node in model.graph.node:
+        if node.op_type not in ("Conv", "MatMul", "Gemm"):
+            continue
+        g = _group_of(_scopes(node))
+        if g is None:                       # fail loudly rather than silently skip a layer
+            raise ValueError(f"cannot place node {node.name} in a group: {_scopes(node)}")
+        out[node.name] = g
+    return out</code></pre></div>
+
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Group</th><th>Block</th><th class="num">Layers found</th><th>Why that many</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">G1–G4</td><td>stem+layer1, layer2, layer3, layer4</td><td class="num">10 each</td><td>5 convs per group per camera (incl. downsample), × 2 cameras</td></tr>
+        <tr><td class="mono">G5</td><td>input projections</td><td class="num">3</td><td>1×1 conv per camera (2) + state Linear (1)</td></tr>
+        <tr><td class="mono">G6</td><td>encoder attention</td><td class="num">24</td><td>per layer: Q, K, V projections, Q·Kᵀ, attention·V, output projection = 6, × 4 layers</td></tr>
+        <tr><td class="mono">G7</td><td>encoder FFN</td><td class="num">8</td><td>linear1 + linear2, × 4 layers</td></tr>
+        <tr><td class="mono">G8</td><td>decoder cross-attention</td><td class="num">6</td><td>same 6 as one attention layer</td></tr>
+        <tr><td class="mono">G9 / G10</td><td>decoder FFN / action head</td><td class="num">2 / 1</td><td></td></tr>
+        <tr><td class="mono">const</td><td>latent projection, decoder self-attention</td><td class="num">7</td><td>constant at run time, never quantised</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="prose"><p>The second job of <code>deploy.py</code> is the FP32 exception, explained in <a href="#bug">Part 3</a>. It collects the names of every node, of any type, inside the decoder cross-attention:</p></div>
+  <div class="codeblock"><div class="cap"><span>src/aloha_libero_exp/deploy.py</span><span>the FP32 exception</span></div>
+<pre><code class="language-python"># Decoder cross-attention: TensorRT 11.5's fused FP16 attention kernel gives wrong results for it on this
+# GPU. Kept in FP32, TensorRT cannot use that kernel. Cost: ~2% of the compute.
+FP32_SCOPES = ["act.decoder.layers.0.multihead_attn"]
+
+def fp32_nodes(model) -> list[str]:
+    """Use on the exported FP32 model, which still has the module metadata;
+    node names are unchanged by later conversions."""
+    return [n.name for n in model.graph.node if any(s in _scopes(n) for s in FP32_SCOPES)]</code></pre></div>
+
+  <h3>2.2 Making the ONNX variants · quantise_act.py</h3>
+  <div class="prose"><p><b>FP16</b> is one call. <code>keep_io_types=True</code> leaves the inputs and output in FP32, so the code that feeds the engine does not change. <code>nodes_to_exclude</code> is the FP32 exception. The <code>^…$</code> around each name matters: modelopt matches with <code>re.match</code>, which only anchors the start, so <code>node_Conv_345</code> would otherwise also match <code>node_Conv_3454</code>.</p></div>
+  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>to_fp16()</span></div>
+<pre><code class="language-python">def to_fp16(src: Path, out: Path, keep_fp32: list[str]) -> None:
+    """All float tensors to FP16, except the nodes in keep_fp32. I/O stays FP32."""
+    from modelopt.onnx.autocast import convert_to_f16
+
+    model = convert_to_f16(onnx.load(str(src)), keep_io_types=True,
+                           nodes_to_exclude=[f"^{n}$" for n in keep_fp32])
+    onnx.save(model, str(out))</code></pre></div>
+
+  <div class="prose"><p><b>INT8</b> takes two steps. First <code>moq.quantize</code> does the post-training quantisation: it runs the calibration frames through the model, picks a range for every tensor that feeds a chosen layer, and inserts the markers. The graph stays FP32 (<code>high_precision_dtype="fp32"</code>). Then the same <code>to_fp16</code> as above turns the rest into FP16, with the same FP32 exception. modelopt could do the FP16 step itself, but it cannot exclude individual nodes there, so the two-step version keeps every plan consistent.</p></div>
+  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>make_int8()</span></div>
+<pre><code class="language-python">def make_int8(fp32_onnx, out, nodes, keep_fp32, calib, method) -> None:
+    import modelopt.onnx.quantization as moq
+
+    qdq_fp32 = out.with_name(out.stem + "_qdq_fp32.onnx")
+    moq.quantize(str(fp32_onnx), quantize_mode="int8",
+                 calibration_data=calib,               # {"scene_image": (256,3,256,256), "wrist_image": ..., "state": (256,8)}
+                 calibration_method=method,            # "entropy" (default here) or "max"
+                 nodes_to_quantize=[f"^{n}$" for n in nodes],
+                 high_precision_dtype="fp32", calibration_eps=["cuda:0", "cpu"],
+                 output_path=str(qdq_fp32), log_level="WARNING")
+    to_fp16(qdq_fp32, out, keep_fp32)
+    qdq_fp32.unlink()</code></pre></div>
+
+  <div class="grid2">
+    <div class="card">
+      <h4>What a quantised layer looks like in the file</h4>
+      <p>Before: <code>x → Conv</code>. After:</p>
+      <p><code>x → QuantizeLinear(s) → DequantizeLinear(s) → Conv</code></p>
+      <p>Read literally, that rounds <code>x</code> to INT8 and straight back, which would be pointless. TensorRT recognises the pattern and fuses it into a real INT8 convolution with scale <code>s</code>. The weights get their own marker pair with one scale per output channel.</p>
+    </div>
+    <div class="card">
+      <h4>Where the calibration frames come from</h4>
+      <p>The checkpoint's run has 45 demos. <code>real_inputs(..., demos=slice(4, None))</code> draws 256 calibration frames from demos 5–45. The 64 comparison frames come from demos 1–4. No demo is used for both, so the comparison never looks at frames that set the ranges.</p>
+    </div>
+  </div>
+
+  <div class="prose"><p><code>qdq_summary()</code> then opens the result and counts, per group, how many layers really have a <code>DequantizeLinear</code> feeding them. modelopt can decide to skip a layer, and this count is how we noticed that the cross-attention (G8) ended up with none.</p></div>
+
+  <h3>2.3 Building and running engines · trt_engine.py</h3>
+  <div class="codeblock"><div class="cap"><span>src/aloha_libero_exp/trt_engine.py</span><span>build_engine()</span></div>
+<pre><code class="language-python">def build_engine(onnx_path, engine_path, workspace_gb=4.0) -> dict:
+    builder = trt.Builder(_LOGGER)
+    network = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
+    parser = trt.OnnxParser(network, _LOGGER)
+    if not parser.parse_from_file(str(onnx_path)):
+        errors = "\n".join(str(parser.get_error(i)) for i in range(parser.num_errors))
+        raise RuntimeError(f"TensorRT could not parse {onnx_path}:\n{errors}")
+    config = builder.create_builder_config()
+    config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, int(workspace_gb * (1 << 30)))
+    plan = builder.build_serialized_network(network, config)     # the slow part: kernel timing
+    Path(engine_path).write_bytes(bytes(plan))</code></pre></div>
+  <div class="prose">
+    <ul>
+      <li><b>Builder → network → parser.</b> The parser fills an empty TensorRT network from the ONNX file. <code>STRONGLY_TYPED</code> means "use the types in the file".</li>
+      <li><b>Workspace.</b> Scratch memory TensorRT may use while trying kernels. More lets it consider more kernel options.</li>
+      <li><b><code>build_serialized_network</code></b> times candidate kernels for every fused layer on this exact GPU and keeps the fastest. That is why an engine only runs on the GPU and TensorRT version that built it. The pip package has no <code>trtexec</code> tool; this function does the same job. On the Jetson, JetPack ships <code>trtexec</code>.</li>
+    </ul>
+  </div>
+
+  <div class="codeblock"><div class="cap"><span>src/aloha_libero_exp/trt_engine.py</span><span>TRTRunner</span></div>
+<pre><code class="language-python">class TRTRunner:
+    def __init__(self, engine_path, device="cuda"):
+        self.engine = trt.Runtime(_LOGGER).deserialize_cuda_engine(Path(engine_path).read_bytes())
+        self.context = self.engine.create_execution_context()
+        self.inputs, self.outputs = [], {}
+        for i in range(self.engine.num_io_tensors):
+            name = self.engine.get_tensor_name(i)
+            dtype = _DTYPES[self.engine.get_tensor_dtype(name)]
+            if self.engine.get_tensor_mode(name) == trt.TensorIOMode.INPUT:
+                self.inputs.append((name, dtype))
+            else:                                   # outputs: allocate once, reuse every call
+                shape = tuple(self.engine.get_tensor_shape(name))
+                self.outputs[name] = torch.empty(shape, dtype=dtype, device=self.device)
+                self.context.set_tensor_address(name, self.outputs[name].data_ptr())
+
+    def __call__(self, **feeds):
+        stream = torch.cuda.current_stream(self.device)
+        for name, dtype in self.inputs:
+            t = feeds[name].to(self.device, dtype).contiguous()
+            self._keep[name] = t                    # keep alive until the engine has read it
+            self.context.set_tensor_address(name, t.data_ptr())
+        if not self.context.execute_async_v3(stream.cuda_stream):
+            raise RuntimeError("TensorRT execution failed")
+        return self.outputs                         # reused buffers: copy if you keep them</code></pre></div>
+  <div class="prose">
+    <ul>
+      <li><b>No extra CUDA library.</b> PyTorch tensors already live on the GPU, so their memory addresses (<code>data_ptr()</code>) are handed to TensorRT directly. No copying, no pycuda.</li>
+      <li><b>Same stream as PyTorch.</b> The engine is queued on PyTorch's current CUDA stream, so anything PyTorch does with the output afterwards waits for the engine to finish.</li>
+      <li><b>Types are read from the engine.</b> All three engines take FP32 inputs (because of <code>keep_io_types</code>), but the runner would cast to FP16 automatically if an engine wanted it.</li>
+    </ul>
+  </div>
+
+  <div class="codeblock"><div class="cap"><span>src/aloha_libero_exp/trt_engine.py</span><span>plugging the engine into the policy</span></div>
+<pre><code class="language-python">class TRTActNetwork(nn.Module):
+    """Stands in for LeRobot's ACT nn.Module: same call (batch dict), same return (actions, (None, None))."""
+    def forward(self, batch):
+        scene, wrist = batch["observation.images"]
+        out = self.runner(scene_image=scene, wrist_image=wrist, state=batch["observation.state"])
+        return out["actions"].float().clone(), (None, None)
+
+def use_engine(policy, engine_path, device="cuda"):
+    policy.model = TRTActNetwork(engine_path, device)
+    return policy</code></pre></div>
+  <div class="note">
+    <p><b>Why swap at this level.</b> LeRobot's <code>ACTPolicy</code> wraps the network <code>policy.model</code> with the action queue (<code>n_action_steps</code>) and temporal ensembling. Replacing only <code>policy.model</code> means a PyTorch run and a TensorRT run differ in the network and nothing else. Any change in success rate is then caused by the engine, not by a reimplemented queue.</p>
+  </div>
+
+  <h3>2.4 Measuring · quantise_act.py</h3>
+  <div class="codeblock"><div class="cap"><span>scripts/quantise_act.py</span><span>compare() and latency_ms()</span></div>
+<pre><code class="language-python">N_EXEC = 10  # actions actually executed per prediction with n_action_steps 10
+
+def compare(ref, got) -> dict:                  # arrays of shape (frames, 50, 7), normalised units
+    d = np.abs(ref - got)
+    return dict(max_abs=float(d.max()), mean_abs=float(d.mean()),
+                exec_mean_abs=float(d[:, :N_EXEC].mean()),
+                exec_p99_abs=float(np.quantile(d[:, :N_EXEC], 0.99)),
+                gripper_flips_exec=int((np.sign(ref[:, :N_EXEC, -1]) != np.sign(got[:, :N_EXEC, -1])).sum()))
+
+def latency_ms(fn, iters) -> dict:
+    for _ in range(30):                         # warm-up: first calls are slow
+        fn()
+    torch.cuda.synchronize()
+    times = []
+    for _ in range(iters):
+        s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        s.record(); fn(); e.record(); e.synchronize()
+        times.append(s.elapsed_time(e))         # GPU time in ms
+    return dict(median=..., p99=...)</code></pre></div>
+  <div class="prose"><p>The error focuses on the <b>first 10 actions</b>, the ones the robot actually carries out before predicting again. A <b>gripper flip</b> is a sign change of the gripper command: open became close or the other way round, which can drop the object. Latency uses CUDA events, which time the GPU work itself, and reports the 99th percentile as well, because one slow call in a hundred is what makes a robot stutter.</p></div>
+
+  <h3>2.5 The demo script · demo_libero.py</h3>
+  <div class="codeblock"><div class="cap"><span>scripts/demo_libero.py</span><span>the three additions</span></div>
+<pre><code class="language-python">c.add_argument("--temporal-ensemble-coeff", type=lambda s: None if s.lower() == "none" else float(s),
+               default=0.01, help="e.g. 0.01 = temporal ensembling; 'none' switches it off")
+c.add_argument("--engine", type=Path, default=None,
+               help="run the network as this TensorRT engine instead of PyTorch")
+...
+policy, pre, post = load_policy(a.checkpoint, a.device, a.n_action_steps, a.temporal_ensemble_coeff)
+if a.engine:
+    use_engine(policy, a.engine, a.device)
+# and the output folder name gets a "_trt-&lt;plan&gt;" tag</code></pre></div>
+  <div class="prose"><p>The <code>none</code> option was needed because the script's default is ensembling with 0.01, and our 98% baseline ran without ensembling.</p></div>
+
+  <h3>Where everything lands</h3>
+<pre class="tree">outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000/
+├── act_fp32.onnx                 <span class="c"># from export_act_onnx.py</span>
+├── export.json                   <span class="c"># checkpoint, I/O shapes, parity; read by quantise_act.py</span>
+├── fp16/
+│   ├── act_fp16.onnx             <span class="c"># FP16 types (cross-attention FP32)</span>
+│   └── act_fp16.engine
+├── int8_planned/
+│   ├── act_int8_planned.onnx     <span class="c"># Q/DQ markers on G1, G3, G6, G7; rest FP16</span>
+│   └── act_int8_planned.engine
+├── int8_all/  …
+├── quantise_results.json         <span class="c"># errors, latency, engine sizes per plan</span>
+└── _broken_fp16_attempt/         <span class="c"># first run, before the fix (kept as evidence)</span></pre>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="part" id="bug">
+  <span class="eyebrow">Part 3</span>
+  <h2>The FP16 bug</h2>
+  <div class="prose">
+    <p>The first run produced a result that made no sense. FP16 is normally the safe option, yet it was the only broken engine:</p>
+  </div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>First run</th><th class="num">Executed-action error</th><th class="num">Gripper flips</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag" style="--c: var(--fp16)">fp16</span></td><td class="num bad">0.6461</td><td class="num bad">142 / 640</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">int8_planned</span> (rest FP16)</td><td class="num">0.0241</td><td class="num">0 / 640</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">int8_all</span> (rest FP16)</td><td class="num">0.0261</td><td class="num">0 / 640</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose"><p>The INT8 engines also run most of their layers in FP16, so "FP16 is too imprecise" could not be the explanation. Three experiments found the real cause.</p></div>
+
+  <h3>Step 1. Is the file wrong, or TensorRT?</h3>
+  <div class="prose"><p>The same FP16 ONNX file was run in onnxruntime, a completely separate engine. onnxruntime error vs FP32: <span class="good">0.0003</span>. TensorRT error vs FP32: <span class="bad">0.62</span>. The file was correct; TensorRT ran it wrongly.</p></div>
+
+  <h3>Step 2. Where does TensorRT first go wrong?</h3>
+  <div class="prose"><p>Extra outputs were added to the FP16 file at the end of each block, and TensorRT and onnxruntime were compared at every one of them (relative error, 4 frames):</p></div>
+  <div class="panel scroll probe">
+    <table>
+      <thead><tr><th>Block output</th><th class="num">TensorRT vs onnxruntime</th><th class="barcell"></th></tr></thead>
+      <tbody>
+        <tr><td class="mono">backbone layer1 … layer4</td><td class="num">0.2–0.4%</td><td class="barcell"><div class="pbar" style="width: 0.4%"></div></td></tr>
+        <tr><td class="mono">image projection, position embedding</td><td class="num">0.0–0.4%</td><td class="barcell"><div class="pbar" style="width: 0.4%"></div></td></tr>
+        <tr><td class="mono">encoder layers 0–3</td><td class="num">0.3–0.4%</td><td class="barcell"><div class="pbar" style="width: 0.4%"></div></td></tr>
+        <tr><td class="mono">decoder self-attention + norm1</td><td class="num">0.03%</td><td class="barcell"><div class="pbar" style="width: 0.1%"></div></td></tr>
+        <tr><td class="mono"><b>decoder cross-attention</b></td><td class="num bad">90%</td><td class="barcell"><div class="pbar" style="--c: var(--bad); width: 90%"></div></td></tr>
+        <tr><td class="mono">decoder norm2, norm3, final norm</td><td class="num bad">75–76%</td><td class="barcell"><div class="pbar" style="--c: var(--bad); width: 76%"></div></td></tr>
+        <tr><td class="mono">actions</td><td class="num bad">79%</td><td class="barcell"><div class="pbar" style="--c: var(--bad); width: 79%"></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Step 3. Which operation inside the cross-attention?</h3>
+  <div class="prose">
+    <p>All 23 operations inside the cross-attention were marked as outputs: projections, reshapes, Q·Kᵀ, softmax, attention·V, output projection. Every one matched onnxruntime within 0.3%, and so did the final actions (0.07%). <b>The bug disappeared as soon as it was observed.</b></p>
+    <p>That is the signature of a <b>fusion bug</b>. Normally TensorRT merges the whole attention block into one optimised kernel. Marking intermediate tensors as outputs forces it to keep them, which prevents the merge. So the faulty piece is TensorRT 11.5's fused FP16 attention kernel for this shape on this GPU: 50 queries attending to 130 keys, 8 heads of 64. The encoder's self-attention (130 attending to 130) is fused correctly.</p>
+  </div>
+
+  <h3>The fix</h3>
+  <div class="prose"><p>Keep the cross-attention's 23 nodes in FP32 (<code>FP32_SCOPES</code>). TensorRT then cannot use the faulty FP16 kernel there. The cross-attention is about 2% of the compute.</p></div>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>FP16 engine</th><th class="num">Executed-action error</th><th class="num">Max error</th><th class="num">Gripper flips</th></tr></thead>
+      <tbody>
+        <tr><td>before the fix</td><td class="num bad">0.6461</td><td class="num">3.7078</td><td class="num bad">142 / 640</td></tr>
+        <tr><td>cross-attention in FP32</td><td class="num good">0.0007</td><td class="num">0.0136</td><td class="num good">0 / 640</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note warn">
+    <p><b>Lesson for any deployment pipeline:</b> an inference engine can be silently wrong. It produced actions of the right shape and range, with no error message. Only the offline comparison against the original model caught it. That comparison should be an automatic gate before any engine reaches a robot. The bug may also be fixed in a later TensorRT release, so the comparison should be repeated whenever TensorRT is upgraded, and on the Jetson's own TensorRT version.</p>
+  </div>
+  <div class="prose"><p>The diagnostic scripts were one-off files in the session scratchpad, not part of the repository: <code>fp16_debug.py</code> (step 1), <code>fp16_layer_probe.py</code> (step 2), <code>fp16_xattn_probe.py</code> (step 3) and <code>fp16_fix_test.py</code> (the fix). Ask if you want them kept as a reusable "compare TensorRT against onnxruntime per block" tool in <code>scripts/</code>.</p></div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="part" id="commands">
+  <span class="eyebrow">Part 4</span>
+  <h2>Commands and runs</h2>
+  <div class="prose"><p>All commands run from the project root in the <code>aloha-act</code> conda environment. The checkpoint path is shortened to <code>$CKPT</code>, the export folder to <code>$D</code>.</p></div>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>shortcuts used below</span></div>
+<pre><code class="language-bash">conda activate aloha-act
+CKPT=outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model
+D=outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000</code></pre></div>
+
+  <h3>A. One-time install</h3>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>≈ 15 min, mostly the TensorRT download</span></div>
+<pre><code class="language-bash">pip install onnx onnxscript onnxruntime-gpu "tensorrt-cu12>=10.8" polygraphy "nvidia-modelopt[onnx]"
+# installed: onnx 1.21, onnxscript 0.7.2, onnxruntime-gpu 1.22, tensorrt 11.5, modelopt 0.48, polygraphy 0.53
+# torch 2.10 / CUDA 12.8 untouched (checked with --dry-run first)</code></pre></div>
+
+  <h3>B. Export to ONNX</h3>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>≈ 1 min</span></div>
+<pre><code class="language-bash">python scripts/export_act_onnx.py --checkpoint $CKPT
+# → $D/act_fp32.onnx and $D/export.json</code></pre></div>
+  <div class="note warn">
+    <p><b>Check before re-exporting:</b> in the current <code>export_act_onnx.py</code>, steps 4 and 5 are commented out, including the lines that write <code>export.json</code>. <code>quantise_act.py</code> reads that file to find the ONNX model and the checkpoint. The existing <code>export.json</code> from the first export still works. A fresh export into a new folder will not have one until those lines are back. (A re-export also goes to a new <code>…_run2</code> folder, because the export script never overwrites.)</p>
+  </div>
+
+  <h3>C. Build and compare all three engines</h3>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>≈ 4 min for all three plans</span></div>
+<pre><code class="language-bash">python scripts/quantise_act.py --export-dir $D
+# same as:  --plans fp16 int8_planned int8_all --calib-frames 256 --eval-frames 64 \
+#           --calib-method entropy --latency-iters 300
+
+# variations
+python scripts/quantise_act.py --export-dir $D --plans int8_planned --calib-method max   # other range method
+python scripts/quantise_act.py --export-dir $D --plans fp16                              # one plan only</code></pre></div>
+  <div class="prose"><p>A new plan is one line in <code>PLANS</code> in <code>deploy.py</code>, for example <code>"int8_no_layer4": ["G1", "G2", "G3", "G5", "G6", "G7", "G8", "G9"]</code>; it then becomes a valid <code>--plans</code> choice. Re-running a plan overwrites that plan's folder and <code>quantise_results.json</code>.</p></div>
+
+  <h3>D. Closed-loop runs in the simulator</h3>
+  <div class="prose"><p>Every run uses the same settings as the 98% baseline: 50 episodes on LIBERO's 50 fixed layouts, re-plan every 10 steps, no ensembling, seed 0. Each takes about 5 minutes.</p></div>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>the three engines</span></div>
+<pre><code class="language-bash">for P in fp16 int8_planned int8_all; do
+  python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
+      --n-action-steps 10 --temporal-ensemble-coeff none --engine $D/$P/act_$P.engine
+done
+# → outputs/demo_libero/object_cream_cheese_act_object_cream_cheese_alldemos_seed0_030000_nas10_trt-&lt;plan&gt;/</code></pre></div>
+  <div class="codeblock"><div class="cap"><span>shell</span><span>the controls (PyTorch FP32)</span></div>
+<pre><code class="language-bash">OUT=outputs/demo_libero/object_cream_cheese_act_object_cream_cheese_alldemos_seed0_030000_nas10
+
+# rerun of the baseline: is the simulator deterministic?
+python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 2 \
+    --n-action-steps 10 --temporal-ensemble-coeff none --out ${OUT}_pytorch_rerun
+
+# random action noise the size of each engine's error
+for N in 0.0005 0.01; do
+  python scripts/demo_libero.py --task object_cream_cheese --checkpoint $CKPT --m 50 --n 0 \
+      --n-action-steps 10 --temporal-ensemble-coeff none --action-noise $N --out ${OUT}_pytorch_noise$N
+done</code></pre></div>
+  <div class="note warn">
+    <p><b>Always pass <code>--out</code> for repeated runs.</b> <code>demo_libero.py</code> currently writes to its default folder name and overwrites what is there. The controls above use their own folders so the original 98% run is never touched.</p>
+  </div>
+
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Run</th><th>Distinguishing flags</th><th>Output folder suffix</th><th class="num">Success</th></tr></thead>
+      <tbody>
+        <tr><td>PyTorch FP32 baseline</td><td class="mono">(none)</td><td class="mono">_nas10</td><td class="num">49/50</td></tr>
+        <tr><td>PyTorch FP32 rerun</td><td class="mono">--out …_pytorch_rerun</td><td class="mono">_nas10_pytorch_rerun</td><td class="num">49/50</td></tr>
+        <tr><td>PyTorch + FP16-sized noise</td><td class="mono">--action-noise 0.0005</td><td class="mono">_nas10_pytorch_noise0.0005</td><td class="num">49/50</td></tr>
+        <tr><td>PyTorch + INT8-sized noise</td><td class="mono">--action-noise 0.01</td><td class="mono">_nas10_pytorch_noise0.01</td><td class="num">46/50</td></tr>
+        <tr><td><span class="tag" style="--c: var(--fp16)">fp16</span> engine</td><td class="mono">--engine $D/fp16/act_fp16.engine</td><td class="mono">_nas10_trt-fp16</td><td class="num">45/50</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">int8_planned</span> engine</td><td class="mono">--engine $D/int8_planned/…</td><td class="mono">_nas10_trt-int8_planned</td><td class="num">45/50</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">int8_all</span> engine</td><td class="mono">--engine $D/int8_all/…</td><td class="mono">_nas10_trt-int8_all</td><td class="num">43/50</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose"><p>One more one-off check (scratchpad script <code>sim_parity.py</code>) replayed PyTorch's own trajectories for episodes 2, 8 and 13 and compared every engine's predictions with PyTorch's at each re-planning step. That verified the engines also agree on simulator images, not only on dataset frames.</p></div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="part" id="results">
+  <span class="eyebrow">Part 5</span>
+  <h2>Results</h2>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>Network</th><th class="num">Action error (dataset frames)</th><th class="num">Δxyz error (sim frames)</th><th class="num">Gripper flips (sim)</th><th class="num">Latency median / p99</th><th class="num">Engine</th><th class="num">Success [95% CI]</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag" style="--c: var(--fp32)">FP32</span> PyTorch</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">4.92 / 5.11 ms</td><td class="num">–</td><td class="num">98% [90–100]</td></tr>
+        <tr><td><span class="tag" style="--c: var(--fp16)">FP16</span> TensorRT</td><td class="num">0.0007</td><td class="num">0.00044</td><td class="num">0 / 450</td><td class="num">0.71 / 0.74 ms</td><td class="num">72 MB</td><td class="num">90% [79–96]</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">INT8</span> planned</td><td class="num">0.0241</td><td class="num">0.011</td><td class="num">2 / 450</td><td class="num">0.67 / 0.71 ms</td><td class="num">59 MB</td><td class="num">90% [79–96]</td></tr>
+        <tr><td><span class="tag" style="--c: var(--int8)">INT8</span> all</td><td class="num">0.0261</td><td class="num">0.012</td><td class="num">3 / 450</td><td class="num">0.63 / 0.64 ms</td><td class="num">46 MB</td><td class="num">86% [74–93]</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h4>What is settled</h4>
+      <ul>
+        <li>TensorRT is about <b>7× faster</b> than PyTorch on this GPU for the network alone.</li>
+        <li>FP16 (with the fix) reproduces FP32 almost exactly: 0.4 mm of difference per step.</li>
+        <li>INT8 errors are about 25× larger than FP16's but still around 1% of a step; it caused 2–3 gripper flips in 450 simulator actions.</li>
+        <li>The simulator and PyTorch are fully deterministic: a rerun gives the identical 49/50, step for step.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>What is still open</h4>
+      <ul>
+        <li><b>Whether the engines lose success.</b> FP16 lost 5 episodes and gained 1 vs PyTorch (paired p ≈ 0.2), while PyTorch with FP16-sized noise stayed at 98%. 50 episodes cannot settle it. Next: 200 episodes on random layouts per network.</li>
+        <li><b>G8 has no INT8 layers.</b> modelopt skipped the cross-attention in the two-step pipeline, so <code>int8_planned</code> is really G1, G3, G6, G7.</li>
+        <li><b>INT8's speed gain is small here</b> (6–11%) because this model is too small to keep a desktop GPU busy at batch 1. The Jetson is where INT8 should matter.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Checkpoint <span class="mono">act_object_cream_cheese_alldemos_seed0</span>, step 30,000. TensorRT 11.5, modelopt 0.48, on an RTX 5060 Ti. Latency is the network alone at batch 1, not observation-to-action time. Action errors are in normalised units unless marked as simulator units.
+</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+  try { if (window.hljs) document.querySelectorAll(".codeblock pre code").forEach((el) => window.hljs.highlightElement(el)); } catch (e) {}
+</script>

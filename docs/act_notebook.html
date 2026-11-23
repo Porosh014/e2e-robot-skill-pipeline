@@ -1,0 +1,785 @@
+<title>ACT Transfer-Cube Notebook</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,500;87.5,700;87.5,800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a lab notebook bound along the pipeline. Sticky stage index on the left, the body as a long engineering readout. */
+:root {
+  --paper: #f5f7f8;
+  --panel: #e9edf0;
+  --ink: #15202a;
+  --ink-2: #4a5866;
+  --rule: #d3dae0;
+  --cube: #c2341f;        /* the red cube in the sim: marks training-only parts */
+  --action: #2a6fca;      /* commanded joint targets */
+  --state: #0f8a62;       /* measured joint positions */
+  --pad: #9aa6b1;         /* filler rows */
+  --f-display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --step--1: 0.84rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.3rem;
+  --step-2: 1.75rem;
+  --step-3: clamp(2.2rem, 5vw, 3.4rem);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #10161b;
+    --panel: #18212a;
+    --ink: #e5eaee;
+    --ink-2: #9dabb7;
+    --rule: #2a3540;
+    --cube: #f0664f;
+    --action: #5a9cf0;
+    --state: #31bf8d;
+    --pad: #6b7884;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #10161b;
+  --panel: #18212a;
+  --ink: #e5eaee;
+  --ink-2: #9dabb7;
+  --rule: #2a3540;
+  --cube: #f0664f;
+  --action: #5a9cf0;
+  --state: #31bf8d;
+  --pad: #6b7884;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 56px;
+  padding-block: 40px 80px;
+}
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 64px; }
+}
+
+/* ---------- index ---------- */
+nav.index { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 32px); align-self: start; font-family: var(--f-display); }
+nav.index .label { font-size: var(--step--1); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 12px; }
+nav.index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+nav.index a, nav.index span.planned {
+  display: grid; grid-template-columns: 1.6em 1fr; gap: 6px;
+  padding: 6px 8px; border-radius: 4px; text-decoration: none; color: var(--ink); font-weight: 500; font-size: .98rem;
+}
+nav.index a:hover { background: var(--panel); }
+nav.index a:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+nav.index .n { font-family: var(--f-mono); font-size: .8rem; color: var(--ink-2); padding-top: 2px; }
+nav.index span.planned { color: var(--ink-2); }
+nav.index span.planned em { font-style: normal; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; display: block; }
+@media (max-width: 860px) {
+  nav.index { position: static; }
+  nav.index ol { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
+
+/* ---------- type ---------- */
+h1, h2, h3 { font-family: var(--f-display); font-stretch: 87.5%; text-wrap: balance; margin: 0; line-height: 1.12; }
+h1 { font-size: var(--step-3); font-weight: 800; letter-spacing: -.01em; }
+h2 { font-size: var(--step-2); font-weight: 700; display: flex; gap: .5em; align-items: baseline; }
+h2 .n { font-family: var(--f-mono); font-size: .55em; font-weight: 400; color: var(--cube); }
+h3 { font-size: var(--step-1); font-weight: 700; margin-top: 8px; }
+p { margin: 0; max-width: 66ch; }
+.lede { font-size: 1.18rem; color: var(--ink-2); max-width: 60ch; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+p code, li code, td code { background: var(--panel); padding: 1px 5px; border-radius: 3px; }
+.eyebrow { font-family: var(--f-display); font-size: var(--step--1); text-transform: uppercase; letter-spacing: .09em; color: var(--ink-2); }
+.k-action { color: var(--action); font-weight: 600; }
+.k-state { color: var(--state); font-weight: 600; }
+.k-pad { color: var(--ink-2); font-weight: 600; }
+.k-cube { color: var(--cube); font-weight: 600; }
+ul.plain { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 66ch; }
+
+main { display: grid; gap: 72px; min-width: 0; }
+section { display: grid; gap: 20px; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 24px); min-width: 0; }
+section > header { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+
+/* ---------- hero ---------- */
+.hero { display: grid; gap: 18px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-family: var(--f-mono); font-size: .8rem; color: var(--ink-2); }
+.meta span::before { content: "▪ "; color: var(--cube); }
+.strip { display: grid; gap: 8px; }
+.strip img { width: 100%; height: auto; display: block; border-radius: 4px; background: #000; }
+.strip .ticks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-family: var(--f-mono); font-size: .74rem; color: var(--ink-2); }
+.strip .ticks b { display: block; color: var(--ink); font-weight: 600; font-family: var(--f-display); font-size: .86rem; }
+
+/* ---------- spec sheet ---------- */
+dl.spec { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin: 0; }
+dl.spec div { background: var(--paper); padding: 12px 14px; display: grid; gap: 2px; align-content: start; }
+dl.spec dt { font-family: var(--f-display); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+dl.spec dd { margin: 0; font-family: var(--f-mono); font-size: .95rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+dl.spec dd small { display: block; font-family: var(--f-body); font-size: .82rem; color: var(--ink-2); }
+
+/* ---------- joint vector ---------- */
+.vec-wrap { overflow-x: auto; }
+.vec { display: grid; grid-template-columns: repeat(14, minmax(50px, 1fr)); gap: 3px; min-width: 720px; font-family: var(--f-mono); }
+.vec .arm { grid-column: span 7; font-family: var(--f-display); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); border-bottom: 1px solid var(--rule); padding-bottom: 4px; }
+.vec .cell { background: var(--panel); border-radius: 3px; padding: 6px 4px; text-align: center; display: grid; gap: 2px; }
+.vec .cell .i { font-size: .7rem; color: var(--ink-2); }
+.vec .cell .nm { font-family: var(--f-display); font-size: .74rem; line-height: 1.15; }
+.vec .cell.grip { outline: 1.5px solid var(--ink-2); outline-offset: -1.5px; }
+
+/* ---------- figures ---------- */
+figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
+figcaption { font-size: .92rem; color: var(--ink-2); max-width: 70ch; }
+.fig-scroll { overflow-x: auto; }
+svg.diagram { display: block; width: 100%; height: auto; color: var(--ink); }
+svg text { font-family: var(--f-display); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-family: var(--f-display); font-size: .86rem; color: var(--ink-2); }
+.legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.chart-box { position: relative; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--paper); font-family: var(--f-mono); font-size: .76rem; padding: 6px 8px; border-radius: 4px; white-space: nowrap; transform: translate(-50%, -110%); }
+
+/* ---------- tables ---------- */
+.tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: .94rem; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--f-display); font-weight: 700; font-size: .8rem; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-2); background: var(--panel); }
+td.num, th.num { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.m { font-family: var(--f-mono); font-size: .86rem; white-space: nowrap; }
+tr.group td { background: var(--panel); font-family: var(--f-display); font-weight: 700; font-size: .82rem; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-2); padding-block: 6px; }
+
+/* ---------- callouts ---------- */
+.note { border-left: 3px solid var(--rule); padding: 4px 0 4px 16px; display: grid; gap: 6px; max-width: 70ch; }
+.note b.t { font-family: var(--f-display); font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+.note.warn { border-left-color: var(--cube); }
+
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px 32px; }
+.def { display: grid; gap: 6px; }
+.def h3 { font-size: 1.08rem; display: flex; gap: 8px; align-items: center; }
+.def h3 .sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+
+pre { margin: 0; background: var(--panel); border-radius: 6px; padding: 14px 16px; overflow-x: auto; font-family: var(--f-mono); font-size: .84rem; line-height: 1.55; }
+.eq { font-family: var(--f-mono); font-size: .95rem; background: var(--panel); border-radius: 6px; padding: 16px 18px; overflow-x: auto; line-height: 1.9; white-space: pre; }
+.eq .c { color: var(--ink-2); }
+
+/* ---------- window widget ---------- */
+.widget { border: 1px solid var(--rule); border-radius: 8px; padding: 18px; display: grid; gap: 14px; }
+.widget .row { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; font-family: var(--f-display); }
+.widget label { font-size: .9rem; color: var(--ink-2); }
+.widget input[type="range"] { flex: 1 1 260px; accent-color: var(--action); }
+.widget output { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.readout { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--f-mono); font-size: .86rem; font-variant-numeric: tabular-nums; }
+.mask { display: grid; grid-template-columns: repeat(50, 1fr); gap: 2px; }
+.mask span { height: 14px; border-radius: 2px; background: var(--action); opacity: .8; }
+.mask span.p { background: repeating-linear-gradient(135deg, var(--pad) 0 2px, transparent 2px 5px); opacity: 1; outline: 1px solid var(--pad); outline-offset: -1px; }
+
+/* ---------- param bars ---------- */
+.bars { display: grid; gap: 8px; }
+.bar { display: grid; grid-template-columns: 190px 1fr 120px; gap: 12px; align-items: center; font-size: .9rem; }
+.bar .nm { font-family: var(--f-mono); font-size: .82rem; overflow-wrap: anywhere; }
+.bar .track { height: 14px; background: var(--panel); border-radius: 0 3px 3px 0; }
+.bar .fill { height: 100%; background: var(--ink-2); border-radius: 0 3px 3px 0; }
+.bar.train .fill { background: var(--cube); }
+.bar .v { font-family: var(--f-mono); font-size: .82rem; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .bar { grid-template-columns: 1fr 90px; } .bar .track { grid-column: 1 / -1; grid-row: 2; } }
+
+footer.log { border-top: 1px solid var(--rule); padding-top: 18px; display: grid; gap: 8px; font-size: .9rem; color: var(--ink-2); }
+footer.log ol { margin: 0; padding-left: 1.2em; }
+a { color: var(--action); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; }
+</style>
+
+<div class="shell">
+  <nav class="index" aria-label="Pipeline stages">
+    <p class="label">Pipeline</p>
+    <ol>
+      <li><a href="#dataset"><span class="n">01</span>Dataset</a></li>
+      <li><a href="#preparation"><span class="n">02</span>Preparation</a></li>
+      <li><a href="#architecture"><span class="n">03</span>Architecture</a></li>
+      <li><a href="#config"><span class="n">04</span>Training config</a></li>
+      <li><a href="#loss"><span class="n">05</span>Loss</a></li>
+      <li><span class="planned"><span class="n">06</span><span>Evaluation<em>planned</em></span></span></li>
+      <li><span class="planned"><span class="n">07</span><span>Analysis<em>planned</em></span></span></li>
+    </ol>
+  </nav>
+
+  <main>
+    <!-- ================================================================ HERO -->
+    <div class="hero">
+      <p class="eyebrow">aloha-act-eval · working notes</p>
+      <h1>ACT Transfer-Cube Notebook</h1>
+      <p class="lede">How LeRobot trains the Action Chunking Transformer to hand a cube from one simulated ALOHA arm to the other: the data it learns from, how each sample is built, the network, the training settings, and the loss.</p>
+      <div class="meta">
+        <span>LeRobot 0.4.4</span><span>MuJoCo sim · gym-aloha</span><span>RTX 5060 Ti 16 GB</span><span>updated 2026-11-06</span>
+      </div>
+      <figure class="strip">
+        <img src="data:image/jpeg;base64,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yxRiuN/4SXUPWL/vij/hJdQ9Yv8AvigDssUYrjf+El1D1i/74o/4SXUPWL/vigDssUtcZ/wkuoesX/fFH/CS6h6xf98UAdkRRXG/8JLqHrF/3xR/wkuoesX/AHxQB2WKMVxv/CTah6xf98Uf8JNqHrD/AN8UAO8W/wDITX/rkP5msSrN/fTX8wmuNu8Lt+UY4qtQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAH/9k=" alt="Five frames from the top camera in episode 0: both arms at rest, the right arm approaching the red cube, closing on it, passing it to the left arm, and the left arm holding it." width="1316" height="200">
+        <div class="ticks">
+          <span><b>Start</b>t = 0.0 s</span>
+          <span><b>Approach</b>t = 2.0 s</span>
+          <span><b>Grasp</b>t = 3.8 s</span>
+          <span><b>Handover</b>t = 6.0 s</span>
+          <span><b>End</b>t = 8.0 s</span>
+        </div>
+        <figcaption>Episode 0 through the top camera, the only image the policy sees. The cube's start position changes every episode.</figcaption>
+      </figure>
+    </div>
+
+    <!-- ================================================================ 01 DATASET -->
+    <section id="dataset">
+      <header>
+        <h2><span class="n">01</span>Dataset</h2>
+        <p class="lede">Fifty human demonstrations of the transfer-cube task, recorded in simulation.</p>
+      </header>
+
+      <dl class="spec">
+        <div><dt>Hub id</dt><dd>lerobot/aloha_sim_transfer_cube_human</dd></div>
+        <div><dt>Episodes</dt><dd>50<small>human teleoperation</small></dd></div>
+        <div><dt>Frames</dt><dd>20,000<small>50 × 400</small></dd></div>
+        <div><dt>Rate</dt><dd>50 fps<small>one frame every 20 ms</small></dd></div>
+        <div><dt>Episode length</dt><dd>400 frames<small>8.0 s, all episodes equal</small></dd></div>
+        <div><dt>Camera</dt><dd>top · 480×640 RGB<small>stored as mp4 video</small></dd></div>
+        <div><dt>State</dt><dd>float32 × 14<small>measured joint positions</small></dd></div>
+        <div><dt>Action</dt><dd>float32 × 14<small>commanded joint targets</small></dd></div>
+        <div><dt>On disk</dt><dd>67 MB<small>LeRobot dataset format v3</small></dd></div>
+      </dl>
+      <p>Task string stored with every frame: <em>“Pick up the cube with the right arm and transfer it to the left arm.”</em></p>
+
+      <h3>What the 14 numbers are</h3>
+      <p>State and action share one layout: two arms, each with six joint angles in radians and one gripper value. Index 0 is the left waist; index 13 is the right gripper.</p>
+      <div class="vec-wrap">
+        <div class="vec" role="table" aria-label="Layout of the 14-value joint vector">
+          <div class="arm">Left arm · indices 0–6</div><div class="arm">Right arm · indices 7–13</div>
+          <div class="cell"><span class="i">0</span><span class="nm">waist</span></div>
+          <div class="cell"><span class="i">1</span><span class="nm">shoulder</span></div>
+          <div class="cell"><span class="i">2</span><span class="nm">elbow</span></div>
+          <div class="cell"><span class="i">3</span><span class="nm">forearm roll</span></div>
+          <div class="cell"><span class="i">4</span><span class="nm">wrist angle</span></div>
+          <div class="cell"><span class="i">5</span><span class="nm">wrist rotate</span></div>
+          <div class="cell grip"><span class="i">6</span><span class="nm">gripper</span></div>
+          <div class="cell"><span class="i">7</span><span class="nm">waist</span></div>
+          <div class="cell"><span class="i">8</span><span class="nm">shoulder</span></div>
+          <div class="cell"><span class="i">9</span><span class="nm">elbow</span></div>
+          <div class="cell"><span class="i">10</span><span class="nm">forearm roll</span></div>
+          <div class="cell"><span class="i">11</span><span class="nm">wrist angle</span></div>
+          <div class="cell"><span class="i">12</span><span class="nm">wrist rotate</span></div>
+          <div class="cell grip"><span class="i">13</span><span class="nm">gripper</span></div>
+        </div>
+      </div>
+
+      <h3>State and action</h3>
+      <div class="two">
+        <div class="def">
+          <h3><span class="sw" style="background:var(--state)"></span>State: where the robot is</h3>
+          <p>Fourteen values read from the joint sensors at one instant. It is an <strong>input</strong> to the policy, together with the camera image.</p>
+        </div>
+        <div class="def">
+          <h3><span class="sw" style="background:var(--action)"></span>Action: where it is told to go</h3>
+          <p>Fourteen target positions sent to the motors. In the demos these are the human operator's commands. They are the <strong>answer</strong> the policy learns to reproduce.</p>
+        </div>
+      </div>
+      <p>The two are close but never equal, because a motor needs time to reach its target. The command moves first and the measured position follows about 4 frames (80 ms) later. That is why the policy outputs actions: on a robot you can only command where a joint should go.</p>
+
+      <figure>
+        <div class="legend"><span><i style="background:var(--action)"></i>action, commanded</span><span><i style="background:var(--state)"></i>state, measured</span></div>
+        <div class="chart-box" id="grip-box">
+          <svg class="diagram" id="grip-chart" viewBox="0 0 760 270" role="img" aria-label="Right gripper in episode 0: the commanded value rises to open at 1 s, drops to close at 3.8 s and rises again at 6.2 s; the measured value follows each change a few frames later."></svg>
+          <div class="tip" id="grip-tip" hidden></div>
+        </div>
+        <figcaption>Right gripper (index 13) over episode 0. High means open, low means closed, and every episode starts closed. The measured line trails each command, and it never reaches the commanded value exactly because the two use slightly different scales (closed reads 0.00 as state and 0.19 as action).</figcaption>
+      </figure>
+
+      <h3>What the inspection script found</h3>
+      <p><code>scripts/inspect_dataset.py</code> checks the data before any training. Each check guards against a specific way ACT can fail.</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Check</th><th>Result</th><th>Why it matters</th></tr></thead>
+        <tbody>
+          <tr><td>Joints that never move</td><td>none below std 0.001; <code>left_waist</code> std is 0.013 rad</td><td>Normalisation divides by std, so a nearly still joint has its small wobbles magnified about 80×.</td></tr>
+          <tr><td>Action → state lag</td><td class="m">4 frames · 80 ms</td><td>Confirms the action is a target the controller chases, not a copy of the state.</td></tr>
+          <tr><td>Frames where nothing moves</td><td class="m">0.2 %</td><td>Long pauses can make a step-by-step policy stall. These demos barely pause.</td></tr>
+          <tr><td>Episode lengths</td><td class="m">400 every time</td><td>Every sample near an episode end needs padding (section 02).</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Task phases, found from the gripper signals</h3>
+      <p>Each demo goes through the same three events. The script finds them where a gripper command crosses halfway between open and closed. They become the labels for failure analysis later: a failed rollout can be described by the last event it reached.</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Event</th><th>Detected as</th><th class="num">Mean</th><th class="num">Spread (1σ)</th><th class="num">Range</th><th class="num">Found in</th></tr></thead>
+        <tbody>
+          <tr><td>Grasp</td><td>right gripper closes</td><td class="num">3.12 s</td><td class="num">±0.60 s</td><td class="num">2.10–4.84 s</td><td class="num">50 / 50</td></tr>
+          <tr><td>Handover</td><td>left gripper closes, after the grasp</td><td class="num">5.96 s</td><td class="num">±0.70 s</td><td class="num">4.32–7.84 s</td><td class="num">50 / 50</td></tr>
+          <tr><td>Release</td><td>right gripper opens, after the handover</td><td class="num">6.41 s</td><td class="num">±0.65 s</td><td class="num">4.78–7.96 s</td><td class="num">49 / 50</td></tr>
+        </tbody>
+      </table></div>
+      <p>The demos agree on the order of events but not the timing: the grasp happens anywhere between 2.1 and 4.8 s. In one demo the right arm never lets go before the 8 s cut-off. Timing that varies this much is the reason ACT includes a latent variable (section 03).</p>
+      <div class="note"><b class="t">Lesson from the first run</b><p>The first version of the detector assumed episodes start with the gripper open, and it put the release before the handover in every demo. The trajectory plot showed the real convention (start closed, high value is open). Look at raw signals before trusting summary numbers.</p></div>
+
+      <h3>How it is stored</h3>
+      <pre>~/.cache/huggingface/lerobot/lerobot/aloha_sim_transfer_cube_human/
+├── meta/info.json            schema: fps, features, shapes, joint names
+├── meta/stats.json           mean / std / min / max per feature
+├── meta/tasks.parquet        task text
+├── meta/episodes/…parquet    one row per episode: length, first and last row
+├── data/chunk-000/file-00{0,1,2}.parquet   one row per frame: state, action, indices
+└── videos/observation.images.top/chunk-000/file-000.mp4   all 50 episodes in one video</pre>
+      <p>Joint values sit in Parquet tables, which read fast without touching video. Images sit in one mp4, and a frame is decoded only when a sample needs it. That is how 20,000 frames fit in 67 MB instead of about 18 GB of raw images.</p>
+    </section>
+
+    <!-- ================================================================ 02 PREPARATION -->
+    <section id="preparation">
+      <header>
+        <h2><span class="n">02</span>Preparation</h2>
+        <p class="lede">How one frame of a demo becomes one training example, and what changes on the way into the network.</p>
+      </header>
+
+      <h3>One sample: now, and the next two seconds</h3>
+      <p>ACT's config asks the dataset for <code>action_delta_indices = range(100)</code>. So for each frame <em>t</em> the dataset returns what the robot saw and felt at <em>t</em>, and the hundred commands the human gave from <em>t</em> to <em>t</em> + 99.</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Key</th><th>Shape</th><th>Content</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td class="m">observation.images.top</td><td class="m">3 × 480 × 640</td><td>camera frame at <em>t</em>, values 0–1</td><td>input</td></tr>
+          <tr><td class="m"><span class="k-state">observation.state</span></td><td class="m">14</td><td>joint positions at <em>t</em></td><td>input</td></tr>
+          <tr><td class="m"><span class="k-action">action</span></td><td class="m">100 × 14</td><td>commands for frames <em>t</em> … <em>t</em> + 99</td><td>target</td></tr>
+          <tr><td class="m"><span class="k-pad">action_is_pad</span></td><td class="m">100</td><td>True where a row lies past the episode's end</td><td>loss mask</td></tr>
+        </tbody>
+      </table></div>
+      <p>Only frame <em>t</em> is observed (<code>n_obs_steps = 1</code>). The policy has no memory of earlier frames, so from a single image it cannot tell how fast the arm is moving.</p>
+
+      <h3>The mask: which rows are real</h3>
+      <p>Every episode ends at frame 399. A sample taken late in an episode asks for commands that never happened. LeRobot fills those rows with copies of the last real command, so every sample still has exactly 100 rows, and flags them in <code>action_is_pad</code>. The loss then ignores the flagged rows. Move the slider to see where padding starts.</p>
+
+      <div class="widget">
+        <div class="row">
+          <label for="t-slider">Sample frame <em>t</em></label>
+          <input type="range" id="t-slider" min="0" max="399" value="350" step="1">
+          <output id="t-out" for="t-slider">350</output>
+        </div>
+        <svg class="diagram" id="win-svg" viewBox="0 0 760 92" role="img" aria-label="The 100-frame action window starting at the chosen frame, drawn against the 400-frame episode; any part past frame 399 is padding."></svg>
+        <div class="readout"><span id="r-span"></span><span id="r-real"></span><span id="r-pad"></span></div>
+        <div class="mask" id="mask" aria-hidden="true"></div>
+        <div class="legend"><span><i style="background:var(--action)"></i>real command, counts in the loss</span><span><i style="background:repeating-linear-gradient(135deg,var(--pad) 0 2px,transparent 2px 5px);height:8px"></i>padding, ignored by the loss</span></div>
+      </div>
+      <p>Any sample before frame 301 fits entirely inside its episode and has no padding. In a random batch of 8 from the trace, 31 of 800 rows were padding.</p>
+
+      <h3>From dataset to network</h3>
+      <figure>
+        <div class="fig-scroll">
+        <svg class="diagram" viewBox="0 0 900 230" role="img" aria-label="Data path: dataset returns one sample, the DataLoader stacks eight, the preprocessor renames, adds a batch dimension, moves to GPU and normalises, ACT predicts normalised actions, and the postprocessor converts them back to radians on the CPU." style="min-width:720px">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+          </defs>
+          <g fill="none" stroke="currentColor" stroke-width="1.3">
+            <rect x="10" y="40" width="130" height="64" rx="5"/>
+            <rect x="190" y="40" width="130" height="64" rx="5"/>
+            <rect x="370" y="20" width="200" height="104" rx="5"/>
+            <rect x="620" y="40" width="110" height="64" rx="5"/>
+            <rect x="620" y="150" width="200" height="64" rx="5" stroke-dasharray="4 3"/>
+          </g>
+          <g fill="currentColor" font-size="14" font-weight="700" text-anchor="middle">
+            <text x="75" y="66">LeRobotDataset</text>
+            <text x="255" y="66">DataLoader</text>
+            <text x="470" y="44">Preprocessor</text>
+            <text x="675" y="66">ACT</text>
+            <text x="720" y="176">Postprocessor</text>
+          </g>
+          <g fill="currentColor" font-size="11.5" text-anchor="middle" opacity=".75">
+            <text x="75" y="86">one sample [t]</text>
+            <text x="255" y="86">stacks 8, shuffled</text>
+            <text x="470" y="66">rename keys</text>
+            <text x="470" y="82">add batch dim · to GPU</text>
+            <text x="470" y="98">normalise (mean / std)</text>
+            <text x="675" y="86">100 × 14 out</text>
+            <text x="720" y="196">un-normalise · to CPU</text>
+          </g>
+          <g stroke="currentColor" stroke-width="1.3" fill="none">
+            <line x1="140" y1="72" x2="186" y2="72" marker-end="url(#ah)"/>
+            <line x1="320" y1="72" x2="366" y2="72" marker-end="url(#ah)"/>
+            <line x1="570" y1="72" x2="616" y2="72" marker-end="url(#ah)"/>
+            <path d="M675 104 L675 182 L622 182" marker-end="url(#ah)" stroke-dasharray="4 3"/>
+            <line x1="620" y1="200" x2="520" y2="200" marker-end="url(#ah)" stroke-dasharray="4 3"/>
+          </g>
+          <g fill="currentColor" font-size="11" opacity=".75">
+            <text x="682" y="140">inference</text>
+            <text x="440" y="204">joint targets (rad) → robot</text>
+          </g>
+          <text x="845" y="76" fill="currentColor" font-size="11" opacity=".75" text-anchor="middle">training:</text>
+          <text x="845" y="92" fill="currentColor" font-size="11" opacity=".75" text-anchor="middle">loss</text>
+          <line x1="730" y1="72" x2="818" y2="72" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"/>
+        </svg>
+        </div>
+        <figcaption>Training stops at the loss. At inference the output also passes through the postprocessor (dashed), which undoes the normalisation so the robot receives radians.</figcaption>
+      </figure>
+
+      <h3>Normalisation</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Input</th><th>Rule</th><th>Statistics from</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Image</td><td class="m">(x − mean) / std per colour channel</td><td>ImageNet: mean 0.485 / 0.456 / 0.406</td><td>The ResNet backbone was pretrained on ImageNet, so its inputs should look the way they did then.</td></tr>
+          <tr><td><span class="k-state">State</span></td><td class="m">(x − mean) / std per joint</td><td><code>meta/stats.json</code></td><td>Puts a gripper spanning 0.2–1.1 and a waist spanning ±0.05 rad on the same footing.</td></tr>
+          <tr><td><span class="k-action">Action</span></td><td class="m">(x − mean) / std per joint</td><td><code>meta/stats.json</code></td><td>Same reason. Every joint counts equally in the loss.</td></tr>
+        </tbody>
+      </table></div>
+      <ul class="plain">
+        <li>Images go in at full size, 480 × 640, with no resizing or cropping.</li>
+        <li>Image augmentation is off by default (<code>image_transforms.enable = false</code>). In simulation the lighting and camera never change; on a real robot you would turn it on.</li>
+        <li>The statistics are saved inside every checkpoint. Loading a checkpoint with different statistics breaks the policy without any error message.</li>
+      </ul>
+    </section>
+
+    <!-- ================================================================ 03 ARCHITECTURE -->
+    <section id="architecture">
+      <header>
+        <h2><span class="n">03</span>Architecture</h2>
+        <p class="lede">A ResNet-18 image encoder, a transformer that predicts all hundred actions in one pass, and a CVAE encoder that runs only during training. 51.6 M parameters.</p>
+      </header>
+
+      <figure>
+        <div class="fig-scroll">
+        <svg class="diagram" viewBox="0 0 960 430" role="img" aria-label="ACT network. Training only: a CVAE encoder reads a CLS token, the state and the 100 true actions, and outputs a 32-dimensional latent z; at inference z is zero. The image goes through ResNet-18 to a 15 by 20 feature map, which becomes 300 tokens. The z token, state token and 300 image tokens enter a 4-layer transformer encoder. A 1-layer decoder with 100 learned queries cross-attends to it and a linear head outputs 100 by 14 actions." style="min-width:820px">
+          <defs>
+            <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+            <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--cube)"/></marker>
+          </defs>
+
+          <!-- training-only region -->
+          <rect x="10" y="10" width="300" height="190" rx="8" fill="none" stroke="var(--cube)" stroke-width="1.4" stroke-dasharray="6 4"/>
+          <text x="24" y="32" fill="var(--cube)" font-size="12" font-weight="700" letter-spacing="1">TRAINING ONLY</text>
+          <rect x="40" y="48" width="240" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <text x="160" y="73" fill="currentColor" font-size="12" text-anchor="middle">[CLS] [state] [action × 100]</text>
+          <rect x="40" y="108" width="240" height="44" rx="4" fill="none" stroke="var(--cube)" stroke-width="1.4"/>
+          <text x="160" y="128" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">CVAE encoder</text>
+          <text x="160" y="144" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">4 layers · 102 tokens</text>
+          <line x1="160" y1="88" x2="160" y2="105" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <text x="160" y="182" fill="currentColor" font-size="12" text-anchor="middle">CLS → μ, log σ² (32 each)</text>
+          <line x1="160" y1="152" x2="160" y2="168" stroke="currentColor" stroke-width="1.2"/>
+
+          <!-- z -->
+          <line x1="310" y1="178" x2="388" y2="242" stroke="var(--cube)" stroke-width="1.4" marker-end="url(#ah3)"/>
+          <text x="330" y="196" fill="var(--cube)" font-size="12" font-weight="700">z = μ + σ·ε</text>
+          <text x="236" y="236" fill="currentColor" font-size="11.5" opacity=".75">inference: z = 0</text>
+
+          <!-- image path -->
+          <rect x="40" y="300" width="110" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <text x="95" y="320" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">image</text>
+          <text x="95" y="336" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">3 × 480 × 640</text>
+          <rect x="180" y="300" width="120" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <text x="240" y="320" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">ResNet-18</text>
+          <text x="240" y="336" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">ImageNet, BN frozen</text>
+          <line x1="150" y1="322" x2="177" y2="322" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <line x1="300" y1="322" x2="388" y2="322" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <text x="344" y="312" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">512 × 15 × 20</text>
+          <text x="344" y="340" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">1×1 conv</text>
+
+          <!-- state -->
+          <rect x="40" y="370" width="110" height="40" rx="4" fill="none" stroke="var(--state)" stroke-width="1.4"/>
+          <text x="95" y="395" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">state · 14</text>
+          <path d="M150 390 L360 390 L360 300 L388 300" fill="none" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <text x="250" y="384" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">linear → 512</text>
+
+          <!-- token row -->
+          <rect x="390" y="226" width="200" height="120" rx="4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <text x="490" y="248" fill="currentColor" font-size="12" font-weight="700" text-anchor="middle">302 tokens × 512</text>
+          <g fill="none" stroke="currentColor" stroke-width="1">
+            <rect x="404" y="262" width="22" height="22" rx="2" stroke="var(--cube)" stroke-width="1.4"/>
+            <rect x="432" y="262" width="22" height="22" rx="2" stroke="var(--state)" stroke-width="1.4"/>
+            <rect x="460" y="262" width="12" height="22" rx="1"/><rect x="476" y="262" width="12" height="22" rx="1"/><rect x="492" y="262" width="12" height="22" rx="1"/><rect x="508" y="262" width="12" height="22" rx="1"/><rect x="524" y="262" width="12" height="22" rx="1"/><rect x="540" y="262" width="12" height="22" rx="1"/><rect x="556" y="262" width="12" height="22" rx="1"/>
+          </g>
+          <text x="415" y="304" fill="currentColor" font-size="11" text-anchor="middle">z</text>
+          <text x="443" y="304" fill="currentColor" font-size="11" text-anchor="middle">s</text>
+          <text x="514" y="304" fill="currentColor" font-size="11" text-anchor="middle">300 image patches</text>
+          <text x="490" y="330" fill="currentColor" font-size="10.5" text-anchor="middle" opacity=".75">+ position embeddings (2-D sine for patches)</text>
+
+          <!-- encoder -->
+          <line x1="590" y1="286" x2="618" y2="286" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <rect x="620" y="256" width="130" height="60" rx="4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <text x="685" y="282" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">Encoder</text>
+          <text x="685" y="299" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">4 layers · 8 heads</text>
+
+          <!-- decoder -->
+          <rect x="620" y="110" width="130" height="60" rx="4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <text x="685" y="136" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">Decoder</text>
+          <text x="685" y="153" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">1 layer</text>
+          <line x1="685" y1="256" x2="685" y2="173" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <text x="693" y="220" fill="currentColor" font-size="11" opacity=".75">cross-attention</text>
+          <text x="693" y="234" fill="currentColor" font-size="11" opacity=".75">(302 keys / values)</text>
+          <rect x="620" y="30" width="130" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <text x="685" y="48" fill="currentColor" font-size="12" font-weight="700" text-anchor="middle">100 learned queries</text>
+          <text x="685" y="62" fill="currentColor" font-size="10.5" text-anchor="middle" opacity=".75">“I am step k”</text>
+          <line x1="685" y1="70" x2="685" y2="107" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+
+          <!-- head -->
+          <line x1="750" y1="140" x2="790" y2="140" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)"/>
+          <rect x="792" y="116" width="150" height="48" rx="4" fill="none" stroke="var(--action)" stroke-width="1.6"/>
+          <text x="867" y="137" fill="currentColor" font-size="13" font-weight="700" text-anchor="middle">action chunk</text>
+          <text x="867" y="153" fill="currentColor" font-size="11" text-anchor="middle" opacity=".75">linear → 100 × 14</text>
+        </svg>
+        </div>
+        <figcaption>Red dashed region: the CVAE encoder, which sees the true actions and exists only to train the model. At inference it is removed and z is set to zero. Everything else runs in both training and inference.</figcaption>
+      </figure>
+
+      <h3>Shapes for one batch of 8</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Stage</th><th>Output</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><td>ResNet-18 backbone</td><td class="m">8 × 512 × 15 × 20</td><td>Shrinks each side by 32: 480 × 640 becomes a 15 × 20 grid of 512-D features.</td></tr>
+          <tr><td>1×1 conv + flatten</td><td class="m">300 × 8 × 512</td><td>One token per image patch.</td></tr>
+          <tr><td>CVAE encoder <span class="k-cube">(training)</span></td><td class="m">8 × 64</td><td>CLS output split into μ and log σ², 32 values each.</td></tr>
+          <tr><td>Transformer encoder</td><td class="m">302 × 8 × 512</td><td>Self-attention over z, state and 300 patches.</td></tr>
+          <tr><td>Transformer decoder</td><td class="m">100 × 8 × 512</td><td>Each query attends to the other queries, then to the encoder output.</td></tr>
+          <tr><td>Action head</td><td class="m">8 × 100 × 14</td><td>One 14-joint command per step, still normalised.</td></tr>
+        </tbody>
+      </table></div>
+      <p class="mono" style="font-size:.8rem;color:var(--ink-2)">Transformer tensors are ordered (sequence, batch, dim). Measured with forward hooks in <code>scripts/trace_act_pipeline.py</code>.</p>
+
+      <h3>Where the parameters are</h3>
+      <div class="bars" role="list" aria-label="Parameters per module">
+        <div class="bar train" role="listitem"><span class="nm">CVAE encoder</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="v">17.38 M · 33.7 %</span></div>
+        <div class="bar" role="listitem"><span class="nm">Transformer encoder</span><div class="track"><div class="fill" style="width:99.7%"></div></div><span class="v">17.33 M · 33.6 %</span></div>
+        <div class="bar" role="listitem"><span class="nm">ResNet-18 backbone</span><div class="track"><div class="fill" style="width:64.3%"></div></div><span class="v">11.17 M · 21.6 %</span></div>
+        <div class="bar" role="listitem"><span class="nm">Transformer decoder</span><div class="track"><div class="fill" style="width:31.0%"></div></div><span class="v">5.39 M · 10.4 %</span></div>
+        <div class="bar" role="listitem"><span class="nm">Projections, embeddings, head</span><div class="track"><div class="fill" style="width:2.0%"></div></div><span class="v">0.35 M · 0.7 %</span></div>
+      </div>
+      <p>A third of the network, drawn in red, is thrown away after training.</p>
+
+      <h3>The parts, one at a time</h3>
+      <div class="two">
+        <div class="def"><h3>Vision backbone</h3><p>ResNet-18 with ImageNet weights, fine-tuned with the rest. Its BatchNorm layers keep their ImageNet statistics, because a batch of 8 is too small to estimate them. The classification layer is dropped; only the last feature map is used.</p></div>
+        <div class="def"><h3>Encoder</h3><p>Four layers of self-attention, so every token can look at every other: the gripper state can attend to the patches around the cube. Position embeddings are added to queries and keys only, never to values, as in DETR.</p></div>
+        <div class="def"><h3>Decoder</h3><p>The input is all zeros. Each of the 100 queries is told apart only by a learned position embedding. All 100 actions come out of one pass, with no step-by-step generation.</p></div>
+        <div class="def"><h3>CVAE encoder</h3><p>Reads the true action chunk and compresses its “style” (faster, slower, a different path) into z. Without it, an L1 loss pulls the model toward an average of the demos, which may match none of them.</p></div>
+      </div>
+      <div class="note"><b class="t">Why one decoder layer</b><p>The original ACT code configured 7 decoder layers, but a bug meant only the first was ever used. LeRobot sets <code>n_decoder_layers = 1</code> to match the published results (<a href="https://github.com/tonyzhaozh/act/issues/25">act issue #25</a>).</p></div>
+
+      <h3>At inference: how often the network runs</h3>
+      <figure>
+        <div class="fig-scroll">
+        <svg class="diagram" viewBox="0 0 760 120" role="img" aria-label="Over one 400-step episode, the action queue runs the network 4 times, at steps 0, 100, 200 and 300; temporal ensembling runs it at every one of the 400 steps." style="min-width:600px">
+          <g font-size="12" fill="currentColor">
+            <text x="0" y="34" font-weight="700">Action queue</text>
+            <text x="0" y="50" opacity=".75">default · 4 passes</text>
+            <text x="0" y="88" font-weight="700">Temporal ensembling</text>
+            <text x="0" y="104" opacity=".75">coeff 0.01 · 400 passes</text>
+          </g>
+          <line x1="150" y1="40" x2="750" y2="40" stroke="var(--rule)" stroke-width="2"/>
+          <line x1="150" y1="94" x2="750" y2="94" stroke="var(--rule)" stroke-width="2"/>
+          <g fill="var(--action)" id="q-ticks"><rect x="149" y="26" width="3" height="28"/><rect x="299" y="26" width="3" height="28"/><rect x="449" y="26" width="3" height="28"/><rect x="599" y="26" width="3" height="28"/></g>
+          <g id="te-ticks" fill="var(--action)"></g>
+          <g font-size="10.5" fill="currentColor" opacity=".75" text-anchor="middle">
+            <text x="150" y="16">step 0</text><text x="300" y="16">100</text><text x="450" y="16">200</text><text x="600" y="16">300</text><text x="750" y="16">400</text>
+          </g>
+        </svg>
+        </div>
+        <figcaption>Each mark is one forward pass over a 400-step (8 s) episode. The queue predicts 100 actions and plays them out blind before looking again. Ensembling looks every step and blends all the predictions that overlap the current step, for about 100× the compute. The trace measured 3 passes for 201 steps, as expected.</figcaption>
+      </figure>
+    </section>
+
+    <!-- ================================================================ 04 CONFIG -->
+    <section id="config">
+      <header>
+        <h2><span class="n">04</span>Training config</h2>
+        <p class="lede">Every setting in <code>configs/act_transfer_cube.json</code>, with the reason for it. Values follow the ACT paper unless noted.</p>
+      </header>
+      <div class="tbl"><table>
+        <thead><tr><th>Setting</th><th>Value</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr class="group"><td colspan="3">Run</td></tr>
+          <tr><td class="m">steps</td><td class="m">100,000</td><td>About 2.8 h at the measured 10 steps/s.</td></tr>
+          <tr><td class="m">batch_size</td><td class="m">8</td><td>Paper value. 16 GB of GPU memory has room for more.</td></tr>
+          <tr><td class="m">seed</td><td class="m">1000</td><td>Fixes data order and eval episodes, so runs can be compared.</td></tr>
+          <tr><td class="m">num_workers</td><td class="m">4</td><td>Video decoding runs in parallel; measured data wait is 3 ms per step.</td></tr>
+          <tr class="group"><td colspan="3">Action chunking</td></tr>
+          <tr><td class="m">chunk_size</td><td class="m">100</td><td>Predict 2 s of commands at once: 4 decisions per episode instead of 400, so small errors have fewer chances to compound.</td></tr>
+          <tr><td class="m">n_action_steps</td><td class="m">100</td><td>Play the whole chunk before predicting again.</td></tr>
+          <tr><td class="m">temporal_ensemble_coeff</td><td class="m">null</td><td>Off for the baseline. Turning it on is the first planned ablation.</td></tr>
+          <tr class="group"><td colspan="3">Network</td></tr>
+          <tr><td class="m">vision_backbone</td><td class="m">resnet18 · ImageNet</td><td>Small, pretrained, fast enough for 50 Hz control.</td></tr>
+          <tr><td class="m">dim_model · n_heads</td><td class="m">512 · 8</td><td>Token width and attention heads.</td></tr>
+          <tr><td class="m">dim_feedforward</td><td class="m">3200</td><td>Width of each layer's feed-forward block.</td></tr>
+          <tr><td class="m">n_encoder_layers</td><td class="m">4</td><td>Paper value.</td></tr>
+          <tr><td class="m">n_decoder_layers</td><td class="m">1</td><td>Matches what the original code actually ran (section 03).</td></tr>
+          <tr><td class="m">dropout</td><td class="m">0.1</td><td>Regularisation; 50 demos is a small dataset.</td></tr>
+          <tr class="group"><td colspan="3">CVAE</td></tr>
+          <tr><td class="m">use_vae</td><td class="m">true</td><td>Models variation between demos (section 05).</td></tr>
+          <tr><td class="m">latent_dim</td><td class="m">32</td><td>Size of z.</td></tr>
+          <tr><td class="m">n_vae_encoder_layers</td><td class="m">4</td><td>Depth of the training-only encoder.</td></tr>
+          <tr><td class="m">kl_weight (β)</td><td class="m">10</td><td>How strongly z is pulled toward N(0, I).</td></tr>
+          <tr class="group"><td colspan="3">Optimiser</td></tr>
+          <tr><td class="m">optimizer</td><td class="m">AdamW</td><td>ACT's preset in LeRobot.</td></tr>
+          <tr><td class="m">optimizer_lr</td><td class="m">1e-5</td><td>Low, because the pretrained backbone is fine-tuned too.</td></tr>
+          <tr><td class="m">optimizer_lr_backbone</td><td class="m">1e-5</td><td>Same as the rest. Kept as a separate setting so it can be lowered.</td></tr>
+          <tr><td class="m">optimizer_weight_decay</td><td class="m">1e-4</td><td>Light regularisation.</td></tr>
+          <tr><td class="m">grad_clip_norm</td><td class="m">10 <span style="color:var(--ink-2)">(default)</span></td><td>Early gradient norms were 85–287, so clipping is active at every early step.</td></tr>
+          <tr><td class="m">scheduler</td><td class="m">none</td><td>Constant learning rate.</td></tr>
+          <tr class="group"><td colspan="3">Environment and evaluation</td></tr>
+          <tr><td class="m">env.task</td><td class="m">AlohaTransferCube-v0</td><td>Must be set: LeRobot's ALOHA default is the insertion task, which would score the policy on the wrong task without any error.</td></tr>
+          <tr><td class="m">eval_freq · save_freq</td><td class="m">20,000</td><td>Five checkpoints, each evaluated. The best one is often not the last.</td></tr>
+          <tr><td class="m">eval.n_episodes</td><td class="m">50</td><td>Each with a different cube position.</td></tr>
+          <tr><td class="m">eval.batch_size</td><td class="m">10</td><td>Simulations run in parallel. Measured 54 s per episode with 2 in parallel, so eval time is significant.</td></tr>
+          <tr class="group"><td colspan="3">Logging</td></tr>
+          <tr><td class="m">log_freq</td><td class="m">200</td><td>Loss, L1, KL, gradient norm, learning rate, timings.</td></tr>
+          <tr><td class="m">logger</td><td class="m">TensorBoard</td><td>LeRobot only supports wandb. <code>scripts/train.py</code> swaps in a TensorBoard logger with the same three methods, leaving LeRobot unmodified.</td></tr>
+          <tr><td class="m">policy.push_to_hub</td><td class="m">false</td><td>Default is true, which would upload checkpoints.</td></tr>
+        </tbody>
+      </table></div>
+      <pre>conda activate aloha-act
+python scripts/train.py --config_path=configs/act_transfer_cube.json
+tensorboard --logdir outputs/train</pre>
+    </section>
+
+    <!-- ================================================================ 05 LOSS -->
+    <section id="loss">
+      <header>
+        <h2><span class="n">05</span>Loss</h2>
+        <p class="lede">An L1 term that grades the predicted actions, plus a KL term that keeps the latent usable at test time.</p>
+      </header>
+      <div class="eq"><span class="c"># ACTPolicy.forward, lerobot/policies/act/modeling_act.py</span>
+loss = L1 + β · KL                                   <span class="c">β = kl_weight = 10</span>
+
+L1   = mean over (batch, 100 steps, 14 joints) of |a − â| · (1 − is_pad)
+KL   = mean over batch of Σ over 32 dims of −½ (1 + log σ² − μ² − σ²)</div>
+
+      <div class="two">
+        <div class="def">
+          <h3>L1: how far off the actions are</h3>
+          <p>Absolute error between predicted and true commands, in normalised units so every joint counts equally. Padding rows are multiplied by zero. The ACT paper chose L1 over squared error because it gave more precise motion: squared error punishes large mistakes hardest and pulls predictions toward the average.</p>
+        </div>
+        <div class="def">
+          <h3>KL: keep z near a standard normal</h3>
+          <p>The closed-form KL divergence between the encoder's Gaussian N(μ, σ²) and N(0, I). It keeps the latent space centred, so that z = 0 at test time means “a typical demo”.</p>
+        </div>
+      </div>
+
+      <h3>The β dial</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>β</th><th>What happens</th><th>Effect at test time</th></tr></thead>
+        <tbody>
+          <tr><td>Too low</td><td>The CVAE encoder can see the true actions, so it packs the answer into z and the decoder learns to depend on it.</td><td>z = 0 carries no information and the policy fails.</td></tr>
+          <tr><td>10 (used)</td><td>z holds only the style of the demo; the image and state carry the rest.</td><td>z = 0 gives a typical demo.</td></tr>
+          <tr><td>Too high</td><td>z is squeezed to carry nothing.</td><td>Back to averaging the demos.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Measured values</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Moment</th><th class="num">L1</th><th class="num">KL</th><th class="num">Total = L1 + 10·KL</th></tr></thead>
+        <tbody>
+          <tr><td>Untrained network (trace)</td><td class="num">0.94</td><td class="num">10.06</td><td class="num">101.6</td></tr>
+          <tr><td>After 300 steps (smoke run)</td><td class="num">0.544</td><td class="num">0.257</td><td class="num">3.11</td></tr>
+        </tbody>
+      </table></div>
+      <p>The KL term falls first and fastest; L1 then improves slowly. In TensorBoard, watch <code>train/l1_loss</code> and <code>train/kld_loss</code> separately. A KL that drops to about zero and stays there means z is being ignored, a failure called posterior collapse.</p>
+      <ul class="plain">
+        <li><code>.mean()</code> divides by all B × 100 × 14 elements, padded ones included, so samples near an episode's end weigh slightly less. This matches the original code.</li>
+        <li>The CVAE encoder's attention also skips padded rows, through a key padding mask.</li>
+      </ul>
+    </section>
+
+    <footer class="log">
+      <p class="eyebrow">Revision log</p>
+      <ol>
+        <li><span class="mono">2026-11-06</span> · Sections 01–05: dataset, preparation, architecture, training config, loss. Figures from LeRobot 0.4.4 source and <code>scripts/trace_act_pipeline.py</code>.</li>
+      </ol>
+      <p>Next: 06 Evaluation and 07 Analysis, after the full 100k-step run.</p>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+  // ---------------- gripper chart (every 2nd frame of episode 0)
+  const G = {"state": [0.0, 0.036, 0.073, 0.101, 0.123, 0.139, 0.151, 0.161, 0.168, 0.173, 0.177, 0.18, 0.182, 0.184, 0.186, 0.187, 0.188, 0.188, 0.189, 0.189, 0.191, 0.195, 0.203, 0.218, 0.24, 0.277, 0.328, 0.395, 0.479, 0.577, 0.671, 0.743, 0.798, 0.839, 0.871, 0.895, 0.913, 0.927, 0.937, 0.945, 0.951, 0.956, 0.959, 0.962, 0.964, 0.965, 0.966, 0.967, 0.967, 0.968, 0.969, 0.969, 0.97, 0.97, 0.971, 0.971, 0.97, 0.971, 0.971, 0.971, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.971, 0.971, 0.971, 0.97, 0.97, 0.97, 0.97, 0.971, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.97, 0.957, 0.918, 0.852, 0.768, 0.679, 0.605, 0.609, 0.605, 0.593, 0.574, 0.57, 0.571, 0.562, 0.57, 0.571, 0.582, 0.59, 0.596, 0.601, 0.601, 0.607, 0.611, 0.618, 0.621, 0.624, 0.622, 0.623, 0.623, 0.627, 0.633, 0.632, 0.635, 0.636, 0.636, 0.635, 0.637, 0.636, 0.637, 0.636, 0.637, 0.635, 0.637, 0.635, 0.638, 0.635, 0.637, 0.636, 0.635, 0.633, 0.636, 0.636, 0.636, 0.636, 0.638, 0.643, 0.65, 0.66, 0.673, 0.681, 0.681, 0.684, 0.684, 0.682, 0.691, 0.723, 0.779, 0.845, 0.903, 0.946, 0.984, 1.003, 1.011, 1.001, 0.985, 0.964, 0.947, 0.936, 0.925, 0.916, 0.908, 0.901, 0.894, 0.888, 0.884, 0.881, 0.878, 0.876, 0.875, 0.873, 0.873, 0.872, 0.872, 0.871, 0.871, 0.871, 0.871, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87, 0.87], "action": [0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.19, 0.191, 0.191, 0.192, 0.192, 0.192, 0.192, 0.192, 0.197, 0.209, 0.23, 0.263, 0.31, 0.389, 0.482, 0.599, 0.739, 0.882, 1.008, 1.1, 1.116, 1.114, 1.114, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.116, 1.114, 1.114, 1.112, 1.11, 1.102, 1.085, 1.05, 1.038, 1.036, 1.036, 1.036, 1.036, 1.036, 1.036, 1.036, 1.038, 1.04, 1.042, 1.044, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.048, 1.022, 1.0, 0.928, 0.811, 0.653, 0.506, 0.401, 0.305, 0.25, 0.214, 0.21, 0.21, 0.209, 0.209, 0.209, 0.21, 0.209, 0.209, 0.209, 0.209, 0.209, 0.209, 0.209, 0.209, 0.21, 0.209, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.209, 0.21, 0.21, 0.209, 0.209, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.209, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.211, 0.214, 0.221, 0.245, 0.285, 0.361, 0.478, 0.616, 0.79, 0.907, 0.917, 0.895, 0.888, 0.888, 0.888, 0.884, 0.882, 0.882, 0.88, 0.88, 0.88, 0.878, 0.878, 0.876, 0.876, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874, 0.874]};
+  const svg = document.getElementById("grip-chart");
+  const W = 760, H = 270, L = 48, R = 70, T = 16, B = 40;
+  const n = G.state.length;                 // 200 points, frame = 2 * i
+  const x = f => L + (f / 398) * (W - L - R);
+  const y = v => T + (1 - v / 1.2) * (H - T - B);
+  for (const v of [0, 0.4, 0.8, 1.2]) {
+    el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--rule)", "stroke-width": 1 }, svg);
+    const t = el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--ink-2)" }, svg); t.textContent = v.toFixed(1);
+  }
+  for (const s of [0, 2, 4, 6, 8]) {
+    const t = el("text", { x: x(s * 50), y: H - B + 18, "text-anchor": "middle", "font-size": 11, fill: "var(--ink-2)" }, svg); t.textContent = s + " s";
+  }
+  const lab = el("text", { x: L - 36, y: T + 4, "font-size": 11, fill: "var(--ink-2)" }, svg); lab.textContent = "value";
+  const events = [[52, "open command"], [188, "close (grasp)"], [312, "open (release)"]];
+  for (const [f, name] of events) {
+    el("line", { x1: x(f), x2: x(f), y1: T, y2: H - B, stroke: "var(--ink-2)", "stroke-width": 1, "stroke-dasharray": "3 3" }, svg);
+    const t = el("text", { x: x(f) + 5, y: T + 10, "font-size": 11, fill: "var(--ink-2)" }, svg); t.textContent = name;
+  }
+  const path = arr => arr.map((v, i) => (i ? "L" : "M") + x(2 * i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+  el("path", { d: path(G.action), fill: "none", stroke: "var(--action)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  el("path", { d: path(G.state), fill: "none", stroke: "var(--state)", "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  const endA = G.action[n - 1], endS = G.state[n - 1];
+  let tA = el("text", { x: W - R + 6, y: y(endA) - 4, "font-size": 12, fill: "var(--ink)" }, svg); tA.textContent = "action";
+  let tS = el("text", { x: W - R + 6, y: y(endS) + 14, "font-size": 12, fill: "var(--ink)" }, svg); tS.textContent = "state";
+
+  const cross = el("line", { y1: T, y2: H - B, stroke: "var(--ink)", "stroke-width": 1, opacity: 0 }, svg);
+  const dA = el("circle", { r: 4, fill: "var(--action)", stroke: "var(--paper)", "stroke-width": 2, opacity: 0 }, svg);
+  const dS = el("circle", { r: 4, fill: "var(--state)", stroke: "var(--paper)", "stroke-width": 2, opacity: 0 }, svg);
+  const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" }, svg);
+  const tip = document.getElementById("grip-tip"), box = document.getElementById("grip-box");
+  function move(ev) {
+    const r = svg.getBoundingClientRect();
+    const sx = (ev.clientX - r.left) * (W / r.width);
+    const i = Math.max(0, Math.min(n - 1, Math.round(((sx - L) / (W - L - R)) * 398 / 2)));
+    const f = 2 * i, px = x(f);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", .35);
+    dA.setAttribute("cx", px); dA.setAttribute("cy", y(G.action[i])); dA.setAttribute("opacity", 1);
+    dS.setAttribute("cx", px); dS.setAttribute("cy", y(G.state[i])); dS.setAttribute("opacity", 1);
+    tip.hidden = false;
+    tip.textContent = `frame ${f} · ${(f / 50).toFixed(2)} s · action ${G.action[i].toFixed(3)} · state ${G.state[i].toFixed(3)}`;
+    tip.style.left = (px / W * r.width) + "px";
+    tip.style.top = (Math.min(y(G.action[i]), y(G.state[i])) / H * r.height) + "px";
+  }
+  function leave() { tip.hidden = true; [cross, dA, dS].forEach(e => e.setAttribute("opacity", 0)); }
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerleave", leave);
+
+  // ---------------- window / mask widget
+  const ws = document.getElementById("win-svg"), slider = document.getElementById("t-slider"), out = document.getElementById("t-out");
+  const mask = document.getElementById("mask");
+  const cells = []; for (let k = 0; k < 100; k++) { const s = document.createElement("span"); mask.appendChild(s); cells.push(s); }
+  const WX = f => 20 + f * (720 / 500);
+  const defs = el("defs", {}, ws);
+  const pat = el("pattern", { id: "hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+  el("rect", { width: 6, height: 6, fill: "var(--paper)" }, pat);
+  el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "var(--pad)", "stroke-width": 2.5 }, pat);
+  el("rect", { x: WX(0), y: 46, width: WX(400) - WX(0), height: 16, fill: "var(--panel)", stroke: "var(--rule)" }, ws);
+  const epT = el("text", { x: WX(0), y: 80, "font-size": 11, fill: "var(--ink-2)" }, ws); epT.textContent = "episode: frames 0 – 399";
+  el("line", { x1: WX(400), x2: WX(400), y1: 8, y2: 70, stroke: "var(--cube)", "stroke-width": 1.5 }, ws);
+  const endT = el("text", { x: WX(400) + 6, y: 80, "font-size": 11, fill: "var(--cube)" }, ws); endT.textContent = "episode ends";
+  const realR = el("rect", { y: 40, height: 28, fill: "var(--action)", opacity: .85, rx: 2 }, ws);
+  const padR = el("rect", { y: 40, height: 28, fill: "url(#hatch)", stroke: "var(--pad)", rx: 2 }, ws);
+  const winT = el("text", { y: 30, "font-size": 11.5, fill: "var(--ink)", "text-anchor": "middle" }, ws);
+  function update() {
+    const t = +slider.value, real = Math.max(0, Math.min(100, 400 - t)), pad = 100 - real;
+    out.value = t; out.textContent = t;
+    realR.setAttribute("x", WX(t)); realR.setAttribute("width", Math.max(0, WX(t + real) - WX(t)));
+    padR.setAttribute("x", WX(t + real)); padR.setAttribute("width", Math.max(0, WX(t + 100) - WX(t + real)));
+    padR.setAttribute("opacity", pad ? 1 : 0);
+    winT.setAttribute("x", WX(t + 50)); winT.textContent = `action[${t} … ${t + 99}]`;
+    document.getElementById("r-span").textContent = `window: frames ${t}–${t + 99}`;
+    document.getElementById("r-real").textContent = `real rows: ${real}`;
+    document.getElementById("r-pad").textContent = `padded rows: ${pad}` + (pad ? ` (copies of frame 399's command)` : "");
+    cells.forEach((c, k) => c.className = k < real ? "" : "p");
+  }
+  slider.addEventListener("input", update); update();
+
+  // ---------------- ensembling ticks: 400 thin marks
+  const te = document.getElementById("te-ticks");
+  for (let k = 0; k < 400; k++) el("rect", { x: 150 + k * 1.5, y: 80, width: 0.8, height: 28 }, te);
+})();
+</script>

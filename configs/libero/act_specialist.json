@@ -1,0 +1,66 @@
+{
+  "_about": "ACT specialist on LIBERO. Every setting the run uses is in this file; the code adds no hidden defaults. Keys starting with '_' are comments and are ignored. A missing or unknown key is an error.",
+
+  "experiment": {
+    "_tasks": "task keys from src/aloha_libero_exp/tasks.py. One task = a specialist. Usually overridden with --tasks.",
+    "tasks": ["object_cream_cheese"],
+    "_n_demos": "demos PER TASK; null = all. Subsets are nested (10 inside 25 inside all).",
+    "n_demos": null,
+    "_seed": "picks WHICH demos (when n_demos is set) and the model's random initialisation",
+    "seed": 0
+  },
+
+  "train": {
+    "steps": 30000,
+    "batch_size": 8,
+    "_num_workers": "parallel processes decoding video for the DataLoader",
+    "num_workers": 8,
+    "_grad_clip_norm": "gradients larger than this are scaled down; protects against one bad batch",
+    "grad_clip_norm": 10.0,
+    "log_every": 100,
+    "save_every": 10000,
+    "_out_dir": "null = outputs/train_libero/act_<tasks>_<n>demos_seed<seed>",
+    "out_dir": null,
+    "device": "cuda"
+  },
+
+  "policy": {
+    "_chunk": "chunk_size: actions predicted per forward pass (50 at 10 fps = 5 s). Also sets the dataset's action chunk.",
+    "chunk_size": 20,
+    "_n_action_steps": "actions executed before predicting again (evaluation only). Must be <= chunk_size; 1 if temporal_ensemble_coeff is set.",
+    "n_action_steps": 20,
+    "_temporal_ensemble_coeff": "null = off. 0.01 = ACT paper's temporal ensembling (evaluation only).",
+    "temporal_ensemble_coeff": null,
+    "n_obs_steps": 1,
+
+    "_normalization": "MEAN_STD = (x - mean) / std using the dataset statistics. Options: MEAN_STD, MIN_MAX, IDENTITY.",
+    "normalization_mapping": {"VISUAL": "MEAN_STD", "STATE": "MEAN_STD", "ACTION": "MEAN_STD"},
+
+    "_vision": "image encoder: ResNet-18 pretrained on ImageNet; each camera image becomes an 8x8 grid of tokens",
+    "vision_backbone": "resnet18",
+    "pretrained_backbone_weights": "ResNet18_Weights.IMAGENET1K_V1",
+    "replace_final_stride_with_dilation": false,
+
+    "_transformer": "dim_model: size of every token vector. Encoder sees [z][state][128 image tokens]; decoder has chunk_size queries.",
+    "dim_model": 512,
+    "n_heads": 8,
+    "dim_feedforward": 3200,
+    "feedforward_activation": "relu",
+    "n_encoder_layers": 4,
+    "n_decoder_layers": 1,
+    "pre_norm": false,
+    "dropout": 0.1,
+
+    "_cvae": "the style encoder used only in training: [CLS][state][chunk_size actions] -> z (latent_dim numbers). z = 0 at test time.",
+    "use_vae": true,
+    "latent_dim": 32,
+    "n_vae_encoder_layers": 4,
+    "_kl_weight": "loss = L1 + kl_weight * KL",
+    "kl_weight": 10.0,
+
+    "_optimizer": "AdamW. The ResNet backbone has its own learning rate.",
+    "optimizer_lr": 1e-05,
+    "optimizer_lr_backbone": 1e-05,
+    "optimizer_weight_decay": 0.0001
+  }
+}
