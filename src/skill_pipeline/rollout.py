@@ -27,7 +27,7 @@ import torch
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 
-from aloha_libero_exp import sim
+from skill_pipeline import sim
 
 REACH_M = 0.05   # hand within 5 cm of the object's centre counts as "reached"
 LIFT_M = 0.03    # object 3 cm above its starting height counts as "lifted"

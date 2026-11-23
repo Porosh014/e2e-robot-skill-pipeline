@@ -26,7 +26,7 @@ import pandas as pd
 from huggingface_hub import snapshot_download
 from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
 
-from aloha_libero_exp.tasks import Task
+from skill_pipeline.tasks import Task
 
 REPO_ID = "lerobot/libero"
 # The dataset version this experiment was built on (Hub commit of 2026-06-08). Pinning it means a

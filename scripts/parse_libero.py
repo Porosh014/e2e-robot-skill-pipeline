@@ -19,8 +19,8 @@ from pathlib import Path
 os.environ.setdefault("MUJOCO_GL", "egl")
 
 import numpy as np  # noqa: E402
-from aloha_libero_exp.data import LiberoData  # noqa: E402
-from aloha_libero_exp.tasks import EXPERIMENT_TASKS  # noqa: E402
+from skill_pipeline.data import LiberoData  # noqa: E402
+from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
 
 SUBSET_SIZES = [10, 25, None]  # None = all demos of the task
 OUT = Path("outputs/data/libero_splits.json")

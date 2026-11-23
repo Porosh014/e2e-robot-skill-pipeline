@@ -36,10 +36,10 @@ from lerobot.policies.act.configuration_act import ACTConfig
 from lerobot.policies.factory import make_policy, make_pre_post_processors
 from torch.utils.tensorboard import SummaryWriter
 
-from aloha_libero_exp.data import LiberoData
-from aloha_libero_exp.dataset import episodes_for, make_dataset
-from aloha_libero_exp.tasks import get_task
-from aloha_libero_exp.utils import unique_dir
+from skill_pipeline.data import LiberoData
+from skill_pipeline.dataset import episodes_for, make_dataset
+from skill_pipeline.tasks import get_task
+from skill_pipeline.utils import unique_dir
 
 
 # ----------------------------------------------------------------------------- the config file

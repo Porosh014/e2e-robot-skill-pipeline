@@ -32,8 +32,8 @@ from pathlib import Path
 from huggingface_hub import snapshot_download
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
-from aloha_libero_exp.data import REPO_ID, REVISION, LiberoData
-from aloha_libero_exp.tasks import Task
+from skill_pipeline.data import REPO_ID, REVISION, LiberoData
+from skill_pipeline.tasks import Task
 
 # 50 actions at 10 fps = 5 s of future. Both models use the same chunk so the comparison is fair.
 # (ACT on the cube used 100 at 50 fps = 2 s; LIBERO demos are 9-27 s long, so 100 here would be 10 s,

@@ -58,8 +58,8 @@ def real_inputs(checkpoint: Path, n: int, device: str = "cpu", seed: int = 0,
     demos so they cover reaching, grasping and placing.
     Returned as dicts with the ONNX input names, each tensor with a batch dimension of 1.
     """
-    from aloha_libero_exp.dataset import make_dataset
-    from aloha_libero_exp.rollout import load_policy
+    from skill_pipeline.dataset import make_dataset
+    from skill_pipeline.rollout import load_policy
 
     run_dir = Path(checkpoint).resolve().parents[2]          # .../<run>/checkpoints/<step>/pretrained_model
     episodes = json.loads((run_dir / "run.json").read_text())["episodes"][demos]

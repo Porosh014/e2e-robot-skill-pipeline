@@ -24,8 +24,8 @@ from pathlib import Path
 
 os.environ.setdefault("MUJOCO_GL", "egl")
 
-from aloha_libero_exp.tasks import EXPERIMENT_TASKS  # noqa: E402
-from aloha_libero_exp.train_act import load_config, train  # noqa: E402
+from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
+from skill_pipeline.train_act import load_config, train  # noqa: E402
 
 
 def list_tasks() -> None:

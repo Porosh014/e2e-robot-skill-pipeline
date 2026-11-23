@@ -2,7 +2,7 @@
   "_about": "ACT specialist on LIBERO. Every setting the run uses is in this file; the code adds no hidden defaults. Keys starting with '_' are comments and are ignored. A missing or unknown key is an error.",
 
   "experiment": {
-    "_tasks": "task keys from src/aloha_libero_exp/tasks.py. One task = a specialist. Usually overridden with --tasks.",
+    "_tasks": "task keys from src/skill_pipeline/tasks.py. One task = a specialist. Usually overridden with --tasks.",
     "tasks": ["object_cream_cheese"],
     "_n_demos": "demos PER TASK; null = all. Subsets are nested (10 inside 25 inside all).",
     "n_demos": null,

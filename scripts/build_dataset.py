@@ -15,9 +15,9 @@ import time
 
 import torch
 
-from aloha_libero_exp.data import LiberoData
-from aloha_libero_exp.dataset import DEFAULT_CHUNK_SIZE, episodes_for, make_dataset
-from aloha_libero_exp.tasks import EXPERIMENT_TASKS, get_task
+from skill_pipeline.data import LiberoData
+from skill_pipeline.dataset import DEFAULT_CHUNK_SIZE, episodes_for, make_dataset
+from skill_pipeline.tasks import EXPERIMENT_TASKS, get_task
 
 
 def describe(name: str, ds, data: LiberoData) -> None:

@@ -1,6 +1,6 @@
 """The smallest example of how tasks.py and data.py fit together.
 
-    python -m aloha_libero_exp
+    python -m skill_pipeline
 
     tasks.py  WHAT the experiment studies. Pure definitions, no data: 8 Task records.
     data.py   HOW to read the dataset. Knows nothing about the experiment's choices.
@@ -16,8 +16,8 @@
         LiberoData.episode(id)         → one demo's state / action arrays
 """
 
-from aloha_libero_exp.data import LiberoData
-from aloha_libero_exp.tasks import get_task
+from skill_pipeline.data import LiberoData
+from skill_pipeline.tasks import get_task
 
 # 1. tasks.py: pick a task by name. No dataset involved yet.
 task = get_task("object_cream_cheese")

@@ -25,7 +25,7 @@ from lerobot.envs.libero import LiberoEnv, get_libero_dummy_action  # noqa: E402
 from lerobot.envs.utils import preprocess_observation  # noqa: E402
 from lerobot.processor.env_processor import LiberoProcessorStep  # noqa: E402
 
-from aloha_libero_exp.tasks import Task  # noqa: E402
+from skill_pipeline.tasks import Task  # noqa: E402
 
 _LIBERO_STEP = LiberoProcessorStep()
 

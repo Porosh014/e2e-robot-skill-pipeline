@@ -34,10 +34,10 @@ import imageio
 import numpy as np
 import torch
 
-from aloha_libero_exp import sim
-from aloha_libero_exp.rollout import load_policy, run_episode, wilson_interval
-from aloha_libero_exp.tasks import EXPERIMENT_TASKS, get_task
-from aloha_libero_exp.utils import unique_dir
+from skill_pipeline import sim
+from skill_pipeline.rollout import load_policy, run_episode, wilson_interval
+from skill_pipeline.tasks import EXPERIMENT_TASKS, get_task
+from skill_pipeline.utils import unique_dir
 
 VIDEO_FPS = 20  # LIBERO's controller runs at 20 steps per second, so videos play in real time
 
@@ -90,7 +90,7 @@ def main():
     print(f"task {task.key}: \"{task.challenge}\"  ->  simulator {task.suite} / task {task.sim_id}")
     policy, pre, post = load_policy(a.checkpoint, a.device, a.n_action_steps, a.temporal_ensemble_coeff)
     if a.engine:
-        from aloha_libero_exp.trt_engine import use_engine
+        from skill_pipeline.trt_engine import use_engine
 
         use_engine(policy, a.engine, a.device)
         print(f"network: TensorRT engine {a.engine}")
