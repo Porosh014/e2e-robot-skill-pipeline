@@ -1,0 +1,63 @@
+{
+  "_about": "Where SmolVLA's inference time goes, section by section (scripts/deploy/profile_torch_network.py). One prediction = embed the prefix (2 cameras through SigLIP, instruction, state) -> 16 VLM language layers fill the key/value cache ONCE -> the action expert runs num_steps (10) flow-matching steps that read that cache. Keys starting with '_' are comments. A missing or unknown key is an error.",
+
+  "checkpoint": "outputs/train_libero/smolvla_8tasks_alldemos_chunk50_seed0_run5/checkpoints/060000/pretrained_model",
+  "device": "cuda",
+
+  "inputs": {
+    "_n_demos": "demos spread evenly over the run's 361, so frames come from all 8 tasks (instruction length changes the token count)",
+    "n_frames": 32,
+    "n_demos": 16,
+    "seed": 0
+  },
+
+  "timing": {
+    "warmup": 10,
+    "iters": 100,
+    "_batch_size": "1 = what the robot sees (launch-bound in PyTorch); 32 = GPU saturated, shares = arithmetic. Override with --batch-size.",
+    "batch_size": 1
+  },
+
+  "sections": [
+    {
+      "name": "prefix embedding (2 cameras + instruction + state)",
+      "call": "model.embed_prefix",
+      "when": {},
+      "within": null,
+      "params": ["model.vlm_with_expert.vlm.model.vision_model", "model.vlm_with_expert.vlm.model.connector", "model.state_proj"]
+    },
+    {
+      "_about": "SigLIP vision transformer + connector (pixel shuffle + linear): one camera image -> 64 tokens. Called once per camera.",
+      "name": "vision encoder SigLIP + connector (per camera)",
+      "call": "model.vlm_with_expert.embed_image",
+      "when": {},
+      "within": "prefix embedding (2 cameras + instruction + state)",
+      "params": ["model.vlm_with_expert.vlm.model.vision_model", "model.vlm_with_expert.vlm.model.connector"]
+    },
+    {
+      "_about": "the same method runs the VLM pass (fill_kv_cache = true, expert inputs None) and every expert pass (fill_kv_cache = false, VLM inputs None). The word-embedding table (47M) is a lookup, so only the layers are counted.",
+      "name": "VLM language layers x16 (prefix, fills KV cache)",
+      "call": "model.vlm_with_expert.forward",
+      "when": {"fill_kv_cache": true},
+      "within": null,
+      "params": ["model.vlm_with_expert.vlm.model.text_model.layers", "model.vlm_with_expert.vlm.model.text_model.norm"]
+    },
+    {
+      "_about": "one flow-matching step: embed noisy chunk + time, run the expert's 16 layers (self-attention on even layers, cross-attention to the VLM cache on odd ones), project to a velocity. Called num_steps times.",
+      "name": "action expert: one flow-matching step",
+      "call": "model.denoise_step",
+      "when": {},
+      "within": null,
+      "params": ["model.vlm_with_expert.lm_expert", "model.action_in_proj", "model.action_out_proj", "model.action_time_mlp_in", "model.action_time_mlp_out"]
+    },
+    {
+      "name": "expert layers x16 only",
+      "call": "model.vlm_with_expert.forward",
+      "when": {"fill_kv_cache": false},
+      "within": "action expert: one flow-matching step",
+      "params": ["model.vlm_with_expert.lm_expert"]
+    }
+  ],
+
+  "out": null
+}

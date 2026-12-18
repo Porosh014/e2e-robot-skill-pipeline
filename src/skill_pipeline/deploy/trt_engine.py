@@ -1,8 +1,10 @@
-"""TensorRT: build an engine from ONNX, run it on torch tensors, and plug it into a LeRobot ACT policy.
+"""TensorRT: build an engine from ONNX, run it on torch tensors, and plug it into a LeRobot policy.
 
     build_engine(onnx, engine)     ONNX -> serialized TensorRT engine (.engine)
     TRTRunner(engine)              run it: torch CUDA tensors in, torch CUDA tensors out
-    use_engine(policy, engine)     swap ACT's PyTorch network for the engine, keep everything else
+    use_engine(policy, engine)     swap the policy's PyTorch network for engine(s), keep everything else
+                                   ACT:     engine = one .engine file
+                                   SmolVLA: engine = a folder with prefix.engine + expert.engine
 
 TensorRT 11 builds "strongly typed" networks only: there is no FP16 / INT8 switch at build time. The
 precision of every layer is written in the ONNX file itself (FP16 types, or INT8 Q/DQ markers), so the
@@ -90,12 +92,42 @@ class TRTActNetwork(nn.Module):
         return out["actions"].float().clone(), (None, None)
 
 
+class TRTSmolVLAModel(nn.Module):
+    """Stands in for LeRobot's VLAFlowMatching (policy.model): the same sample_actions call and return.
+
+    SmolVLA's policy calls only model.sample_actions at inference, so that is the only method needed.
+    Inside: the prefix engine once, then the expert engine num_steps times in the same Python loop as
+    LeRobot (skill_pipeline.deploy.smolvla_export.sample_actions). The starting noise is drawn exactly
+    like VLAFlowMatching.sample_noise, so a seeded episode starts from the same noise as in PyTorch.
+    """
+
+    def __init__(self, engine_dir: Path, config, device: str = "cuda"):
+        super().__init__()
+        self.prefix = TRTRunner(Path(engine_dir) / "prefix.engine", device)
+        self.expert = TRTRunner(Path(engine_dir) / "expert.engine", device)
+        self.config = config
+
+    def sample_actions(self, images, img_masks, lang_tokens, lang_masks, state, noise=None, **kwargs):
+        from skill_pipeline.deploy.smolvla_export import sample_actions
+
+        if noise is None:
+            shape = (state.shape[0], self.config.chunk_size, self.config.max_action_dim)
+            noise = torch.normal(mean=0.0, std=1.0, size=shape, dtype=torch.float32, device=state.device)
+        inputs = {"image_0": images[0], "image_1": images[1], "lang_tokens": lang_tokens,
+                  "lang_mask": lang_masks.bool(), "state": state}
+        return sample_actions(self.prefix, self.expert, inputs, noise, self.config.num_steps)
+
+
 def use_engine(policy, engine_path: Path, device: str = "cuda"):
-    """Replace the policy's PyTorch network by the TensorRT engine.
+    """Replace the policy's PyTorch network by TensorRT engine(s).
 
     Everything around the network stays LeRobot's own code: the action queue (n_action_steps), temporal
-    ensembling, and the pre/post-processors. So a PyTorch run and a TensorRT run differ ONLY in the network.
+    ensembling (ACT), image resizing (SmolVLA), and the pre/post-processors. So a PyTorch run and a
+    TensorRT run differ ONLY in the network.
     """
-    policy.model = TRTActNetwork(engine_path, device)
+    if policy.config.type == "smolvla":
+        policy.model = TRTSmolVLAModel(engine_path, policy.config, device)
+    else:
+        policy.model = TRTActNetwork(engine_path, device)
     torch.cuda.empty_cache()
     return policy
