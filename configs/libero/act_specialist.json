@@ -25,6 +25,9 @@
   },
 
   "policy": {
+    "_type": "which model: act (a specialist trained from scratch) or smolvla (the generalist, see smolvla_generalist.json)",
+    "type": "act",
+
     "_chunk": "chunk_size: actions predicted per forward pass (50 at 10 fps = 5 s). Also sets the dataset's action chunk.",
     "chunk_size": 20,
     "_n_action_steps": "actions executed before predicting again (evaluation only). Must be <= chunk_size; 1 if temporal_ensemble_coeff is set.",

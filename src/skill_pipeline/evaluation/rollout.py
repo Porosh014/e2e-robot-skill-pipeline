@@ -55,7 +55,8 @@ def run_episode(env, policy, preprocessor, postprocessor, variation: sim.Variati
     t0 = time.perf_counter()
     res = EpisodeResult(episode=episode, seed=seed)
     obs, res.scene = sim.reset(env, variation, episode, seed, rng)
-    policy.reset()  # empty ACT's queue of planned actions
+    policy.reset()  # empty the queue of planned actions
+    torch.manual_seed(seed)  # SmolVLA starts each chunk from random noise: same seed, same episode
 
     obj = sim.main_object(env)
     dest = sim.destination_object(env)
