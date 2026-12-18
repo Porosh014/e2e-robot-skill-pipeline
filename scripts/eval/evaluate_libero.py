@@ -64,8 +64,12 @@ def resolve_execution(a) -> str:
         a.temporal_ensemble_coeff = 0.01 if policy_type == "act" else None
     elif a.temporal_ensemble_coeff == "none":
         a.temporal_ensemble_coeff = None
-    if a.engine and policy_type != "act":
-        raise SystemExit(f"--engine runs an exported ACT network; this checkpoint is {policy_type}")
+    # ACT runs as one .engine file; SmolVLA as a folder holding prefix.engine + expert.engine
+    if a.engine and policy_type == "act" and not a.engine.is_file():
+        raise SystemExit(f"--engine for ACT is a .engine file (from quantise_act.py), got {a.engine}")
+    if a.engine and policy_type == "smolvla" and not (a.engine / "prefix.engine").is_file():
+        raise SystemExit(f"--engine for SmolVLA is a plan folder with prefix.engine + expert.engine "
+                         f"(from quantise_smolvla.py), got {a.engine}")
     return policy_type
 
 
@@ -93,9 +97,16 @@ def parse_args():
                    help="e.g. 0.01 = temporal ensembling; 'none' switches it off; "
                         "'auto' (default) = 0.01 for ACT, none for policies without ensembling (SmolVLA)")
     c.add_argument("--engine", type=Path, default=None,
-                   help="run the network as this TensorRT engine (from scripts/deploy/quantise_act.py) instead of PyTorch; "
-                        "the action queue / ensembling and pre/post-processing stay identical")
+                   help="run the network as TensorRT instead of PyTorch. ACT: an .engine file (quantise_act.py); "
+                        "SmolVLA: a plan folder with prefix.engine + expert.engine (quantise_smolvla.py). "
+                        "The action queue / ensembling and pre/post-processing stay identical")
     return p.parse_args()
+
+
+def engine_plan(engine: Path) -> str:
+    """The precision plan an engine belongs to: its folder (<export>/<plan>/act_<plan>.engine for ACT,
+    <export>/<plan>/ itself for SmolVLA)."""
+    return engine.name if engine.is_dir() else engine.parent.name
 
 
 def default_out(a) -> Path:
@@ -104,7 +115,7 @@ def default_out(a) -> Path:
     tags = [f"shift{a.object_shift}" if a.object_shift else "", f"noise{a.action_noise}" if a.action_noise else "",
             "randlayout" if a.random_layout else "", f"nas{a.n_action_steps}" if a.n_action_steps else "",
             f"te{a.temporal_ensemble_coeff}" if a.temporal_ensemble_coeff is not None else "",
-            f"trt-{a.engine.parent.name}" if a.engine else ""]
+            f"trt-{engine_plan(a.engine)}" if a.engine else ""]
     return Path("outputs/demo_libero") / "_".join([a.task, run, step] + [t for t in tags if t] or ["standard"])
 
 

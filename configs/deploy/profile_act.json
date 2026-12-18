@@ -1,0 +1,28 @@
+{
+  "_about": "Where ACT's inference time goes, section by section (scripts/deploy/profile_torch_network.py). One prediction = ResNet-18 on each camera -> 4 encoder layers -> 1 decoder layer -> action head. The VAE encoder is not used at inference. Keys starting with '_' are comments. A missing or unknown key is an error.",
+
+  "checkpoint": "outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/030000/pretrained_model",
+  "device": "cuda",
+
+  "inputs": {
+    "n_frames": 32,
+    "n_demos": 8,
+    "seed": 0
+  },
+
+  "timing": {
+    "warmup": 10,
+    "iters": 200,
+    "_batch_size": "1 = what the robot sees (launch-bound in PyTorch); 32 = GPU saturated, shares = arithmetic. Override with --batch-size.",
+    "batch_size": 1
+  },
+
+  "sections": [
+    {"name": "ResNet-18 backbone (per camera)", "call": "model.backbone",     "when": {}, "within": null, "params": []},
+    {"name": "transformer encoder x4",          "call": "model.encoder",      "when": {}, "within": null, "params": []},
+    {"name": "transformer decoder x1",          "call": "model.decoder",      "when": {}, "within": null, "params": []},
+    {"name": "action head",                     "call": "model.action_head",  "when": {}, "within": null, "params": []}
+  ],
+
+  "out": null
+}

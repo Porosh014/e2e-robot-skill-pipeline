@@ -36,6 +36,10 @@ Two findings worth knowing:
   when it executes 10 actions per prediction and 52% (CI 39–65%) with temporal ensembling.
 - **Deployment has to be validated in closed loop.** object_cream_cheese: PyTorch 98% (90–100%),
   TensorRT FP16 90% (79–96%), INT8 on planned layers 90% (79–96%), INT8 everywhere 86% (74–93%).
+- **SmolVLA in TensorRT FP16: 6× faster, same success.** 20.7 vs 123.8 ms per prediction (PyTorch
+  bf16); closed loop 348/400 vs 342/400 on the same layouts (McNemar p = 0.38). It needed two fixes:
+  the vision encoder's patch positions depend on the number format (FP32 shifts them by one row and
+  column), and the language layers' RMSNorm overflows FP16 on image tokens (kept in FP32).
 
 Failures of the weakest task, long_soup_cheese, are mostly reaching errors: in 5 of 10 failures the
 hand stops about 4.5 cm from the soup can (1.4 cm in successful episodes) and closes on air.
@@ -59,6 +63,7 @@ entry points, and both use the same four stages.
 
 ```
 configs/libero/              training configs (act_specialist.json, smolvla_generalist.json): every setting in one JSON
+configs/deploy/              profiling configs (which checkpoint, which sections to time)
 src/skill_pipeline/          reusable code (import name: skill_pipeline)
     tasks.py                   the 8 experiment tasks, with dataset and simulator ids   (shared)
     checkpoints.py             save and load trained policies                           (shared)
@@ -74,11 +79,14 @@ src/skill_pipeline/          reusable code (import name: skill_pipeline)
     evaluation/                3. closed-loop evaluation in the LIBERO simulator
         sim.py                   scenes, scene variations, observation -> policy input
         rollout.py               one episode with statistics and a failure stage
-        metrics.py               success-rate confidence intervals
+        metrics.py               success-rate confidence intervals, paired McNemar test
     deploy/                    4. deployment
         export.py                the network as plain tensors for ONNX, real test inputs
         precision.py             layer groups and INT8 / FP16 / FP32 plans
-        trt_engine.py            build and run TensorRT engines
+        smolvla_export.py        SmolVLA as two networks (prefix once, expert step x10) + the loop
+        smolvla_precision.py     SmolVLA precision plans and the parts kept in FP32
+        trt_engine.py            build and run TensorRT engines (ACT and SmolVLA)
+        profiling.py             time named sections of a PyTorch network
 scripts/data/, train/, eval/, deploy/   one script per step (below)
 scripts/report/              builds the HTML results report from outputs/
 docs/                        tutorials written while learning (ACT, quantisation, TensorRT)
@@ -118,6 +126,10 @@ bash scripts/eval/evaluate_smolvla_generalist.sh
 # 4. deploy
 python scripts/deploy/export_act_onnx.py --checkpoint <.../pretrained_model>      # ONNX + parity check
 python scripts/deploy/quantise_act.py --export-dir outputs/deploy/<run>_<step>    # TensorRT FP16 / INT8 engines
+bash scripts/deploy/quantise_act_specialists.sh                                     # all ACT specialists + closed loop
+python scripts/deploy/profile_torch_network.py --config configs/deploy/profile_smolvla.json [--batch-size 32]
+bash scripts/deploy/quantise_smolvla_generalist.sh    # SmolVLA: ONNX export, FP16 engines, closed loop on all 8 tasks
+python scripts/eval/compare_runs.py                    # two evaluations layout by layout (default: SmolVLA PyTorch vs TRT FP16)
 
 # 5. report
 python scripts/report/extract.py outputs/report/curves.json
@@ -134,6 +146,5 @@ The project started as ACT on the bimanual ALOHA transfer-cube task (the noteboo
 
 - domain randomisation (lighting, textures, camera, friction, object pose) as stress tests, then in
   training for the tasks that fail most
-- SmolVLA generalist: one model for all 8 tasks (training and evaluation implemented:
-  `configs/libero/smolvla_generalist.json`), compared with the 8 ACT specialists; then SmolVLA deployment
+- SmolVLA INT8: the vision encoder (54% of the arithmetic) first, then the action expert
 - Jetson Orin Nano deployment with the simulator in the loop
