@@ -58,7 +58,7 @@ The code is split by pipeline stage. `src/` holds the reusable code, `scripts/` 
 entry points, and both use the same four stages.
 
 ```
-configs/libero/              training config: every setting in one JSON, no hidden defaults
+configs/libero/              training configs (act_specialist.json, smolvla_generalist.json): every setting in one JSON
 src/skill_pipeline/          reusable code (import name: skill_pipeline)
     tasks.py                   the 8 experiment tasks, with dataset and simulator ids   (shared)
     checkpoints.py             save and load trained policies                           (shared)
@@ -67,8 +67,10 @@ src/skill_pipeline/          reusable code (import name: skill_pipeline)
         libero.py                the lerobot/libero dataset as tables and arrays
         torch_dataset.py         demo subsets and the torch Dataset training reads
     train/                     2. training
-        config.py                read and check the JSON run config
-        act.py                   the ACT training loop
+        config.py                read and check the JSON run config (policy type: act or smolvla)
+        loop.py                  the training loop shared by every policy
+        act.py                   ACT specialist (one task): model from scratch, optimizer
+        smolvla.py               SmolVLA generalist (all tasks): pretrained model, optimizer, lr schedule
     evaluation/                3. closed-loop evaluation in the LIBERO simulator
         sim.py                   scenes, scene variations, observation -> policy input
         rollout.py               one episode with statistics and a failure stage
@@ -97,14 +99,19 @@ python scripts/data/parse_libero.py                    # check task ids, write t
 python scripts/data/build_dataset.py                   # what a training sample contains
 python -m skill_pipeline.data                          # smallest example of tasks + data together
 
-# 2. train a specialist
-python scripts/train/train_act_libero.py --list-tasks
-python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+# 2. train (the config file picks the model)
+python scripts/train/train_libero.py --list-tasks
+python scripts/train/train_libero.py --config configs/libero/act_specialist.json --tasks object_butter   # ACT specialist
+nohup bash scripts/train/train_smolvla_generalist.sh > outputs/train_libero/smolvla_generalist.log 2>&1 &  # SmolVLA, all 8 tasks, ~14 h
 tensorboard --logdir outputs/train_libero
 
 # 3. evaluate in closed loop: success rate with CI, failure stage per episode, videos
 python scripts/eval/evaluate_libero.py --task object_butter \
     --checkpoint outputs/train_libero/<run>/checkpoints/last/pretrained_model --m 50 --n 3
+#    ACT: temporal ensembling (0.01) is the default; --temporal-ensemble-coeff none for chunked execution
+#    SmolVLA: executes --n-action-steps per prediction (config: 10); it has no temporal ensembling
+#    SmolVLA generalist on all 8 tasks (same checkpoint, one instruction per task) + summary table:
+bash scripts/eval/evaluate_smolvla_generalist.sh
 #    stress tests: --object-shift 0.05  --action-noise 0.05  --random-layout
 #    results go to outputs/demo_libero/ (folder name kept from before the script was renamed)
 
@@ -127,5 +134,6 @@ The project started as ACT on the bimanual ALOHA transfer-cube task (the noteboo
 
 - domain randomisation (lighting, textures, camera, friction, object pose) as stress tests, then in
   training for the tasks that fail most
-- SmolVLA, a vision-language-action model, compared with the ACT specialists
+- SmolVLA generalist: one model for all 8 tasks (training and evaluation implemented:
+  `configs/libero/smolvla_generalist.json`), compared with the 8 ACT specialists; then SmolVLA deployment
 - Jetson Orin Nano deployment with the simulator in the loop

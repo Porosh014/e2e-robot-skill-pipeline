@@ -1,0 +1,65 @@
+{
+  "_about": "SmolVLA generalist on LIBERO: ONE model fine-tuned from lerobot/smolvla_base on the demos of all 8 experiment tasks at once; the instruction text tells it which task to do. It is compared with the 8 ACT specialists (act_specialist.json), which saw the same demos, one task each. Keys starting with '_' are comments and are ignored. A missing or unknown key is an error.",
+
+  "experiment": {
+    "_tasks": "all 8 experiment tasks (src/skill_pipeline/tasks.py), trained together. SmolVLA is generalist-only: at least 2 tasks are required.",
+    "tasks": ["goal_bowl_stove", "goal_bowl_plate", "spatial_between", "spatial_next_ramekin",
+              "object_cream_cheese", "object_butter", "long_stove_moka", "long_soup_cheese"],
+    "_n_demos": "demos PER TASK; null = all. Subsets are nested (10 inside 25 inside all).",
+    "n_demos": null,
+    "_seed": "picks WHICH demos (when n_demos is set), the model's random parts and the order of batches",
+    "seed": 0
+  },
+
+  "train": {
+    "_steps_batch": "all 8 tasks = 361 demos, 55,684 samples. 60k x 32 = 1.92M samples = ~34 passes over the data, the same exposure per sample as the ACT specialists (30k x 8 on ~7k samples each). Every batch mixes tasks (in proportion to their samples: long tasks have more). RTX 5060 Ti: ~1.2 steps/s (GPU-bound), ~14 h; peak memory ~7.7 GiB.",
+    "steps": 60000,
+    "batch_size": 32,
+    "_num_workers": "parallel processes decoding video for the DataLoader",
+    "num_workers": 8,
+    "_grad_clip_norm": "gradients larger than this are scaled down (SmolVLA's preset: 10)",
+    "grad_clip_norm": 10.0,
+    "log_every": 100,
+    "_save_every": "6 checkpoints of 865 MB; earlier ones show whether more training still helps",
+    "save_every": 10000,
+    "_out_dir": "null = outputs/train_libero/smolvla_<n tasks>tasks_<n>demos_chunk<chunk>_seed<seed>",
+    "out_dir": null,
+    "device": "cuda"
+  },
+
+  "policy": {
+    "_type": "smolvla: a vision-language-action model. A small VLM (SmolVLM2: SigLIP image encoder + 16 language-model layers) reads the two camera images, the instruction text and the state; a smaller 'action expert' transformer attends to the VLM's features and turns noise into an action chunk by flow matching.",
+    "type": "smolvla",
+
+    "_pretrained_path": "starting weights. smolvla_base was pretrained on ~490 community robot datasets. Its architecture (VLM, expert width, 512x512 images, 48 text tokens, state/action padded to 32) comes from these weights and is not set here.",
+    "pretrained_path": "lerobot/smolvla_base",
+
+    "_chunk": "chunk_size: actions predicted per forward pass (50 at 10 fps = 5 s), the same as smolvla_base. Also sets the dataset's action chunk.",
+    "chunk_size": 50,
+    "_n_action_steps": "actions executed before predicting again (evaluation only, can be changed with --n-action-steps). SmolVLA has no temporal ensembling.",
+    "n_action_steps": 10,
+    "n_obs_steps": 1,
+
+    "_normalization": "images are NOT normalised here (SmolVLA scales them to [-1, 1] itself, as SigLIP expects); state and action use the dataset mean and std.",
+    "normalization_mapping": {"VISUAL": "IDENTITY", "STATE": "MEAN_STD", "ACTION": "MEAN_STD"},
+
+    "_what_trains": "the standard SmolVLA fine-tune: the VLM is frozen (vision encoder and language layers); the action expert, the state projection and the action in/out layers train.",
+    "freeze_vision_encoder": true,
+    "train_expert_only": true,
+    "train_state_proj": true,
+
+    "_num_steps": "flow-matching integration steps at inference: noise -> action chunk in 10 Euler steps",
+    "num_steps": 10,
+
+    "_optimizer": "AdamW with SmolVLA's preset values",
+    "optimizer_lr": 1e-4,
+    "optimizer_betas": [0.9, 0.95],
+    "optimizer_eps": 1e-8,
+    "optimizer_weight_decay": 1e-10,
+
+    "_scheduler": "linear warm-up, then cosine decay from optimizer_lr to scheduler_decay_lr. decay_steps = train.steps here. If train.steps is smaller (e.g. a smoke test), warm-up and decay are scaled to fit.",
+    "scheduler_warmup_steps": 1000,
+    "scheduler_decay_steps": 60000,
+    "scheduler_decay_lr": 2.5e-6
+  }
+}

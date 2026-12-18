@@ -1,14 +1,17 @@
-"""Train an ACT specialist on LIBERO. All settings live in the JSON config file.
+"""Train a policy on LIBERO. All settings live in the JSON config file, including the model type.
 
-    # quick smoke test: 300 steps on 10 cream-cheese demos (~1 min)
-    python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json \
-        --tasks object_cream_cheese --n-demos 10 --steps 300 --out outputs/train_libero/smoke_test
+    # ACT specialist: one task, trained from scratch
+    python scripts/train/train_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 
-    # a real specialist run: everything as in the file, only the task chosen here
-    python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+    # SmolVLA generalist: all 8 tasks in one model, fine-tuned from lerobot/smolvla_base
+    python scripts/train/train_libero.py --config configs/libero/smolvla_generalist.json
+
+    # quick smoke test: 300 steps on 10 demos per task
+    python scripts/train/train_libero.py --config configs/libero/smolvla_generalist.json \
+        --n-demos 10 --steps 300 --out outputs/train_libero/smoke_test
 
     # list the experiment's tasks
-    python scripts/train/train_act_libero.py --list-tasks
+    python scripts/train/train_libero.py --list-tasks
 
     tensorboard --logdir outputs/train_libero      # watch the loss curves
 
@@ -25,7 +28,7 @@ from pathlib import Path
 os.environ.setdefault("MUJOCO_GL", "egl")
 
 from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
-from skill_pipeline.train.act import train  # noqa: E402
+from skill_pipeline.train.loop import train  # noqa: E402
 from skill_pipeline.train.config import load_config  # noqa: E402
 
 
@@ -36,12 +39,11 @@ def list_tasks() -> None:
 
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--config", type=Path, default=Path("configs/libero/act_specialist.json"))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", type=Path, help="e.g. configs/libero/act_specialist.json or smolvla_generalist.json")
     p.add_argument("--list-tasks", action="store_true", help="print the experiment's tasks and exit")
     p.add_argument("--tasks", nargs="+", choices=[t.key for t in EXPERIMENT_TASKS],
-                   help="override experiment.tasks. One task = specialist; several = multi-task ACT, "
-                        "which cannot read the instruction")
+                   help="override experiment.tasks. One task = specialist (ACT); several = one generalist (SmolVLA needs >= 2)")
     p.add_argument("--n-demos", type=int, help="override experiment.n_demos (demos per task)")
     p.add_argument("--seed", type=int, help="override experiment.seed")
     p.add_argument("--steps", type=int, help="override train.steps")
@@ -52,6 +54,8 @@ def main():
         list_tasks()
         return
 
+    if a.config is None:
+        p.error("--config is required (unless --list-tasks)")
     overrides = {k: v for k, v in {
         "experiment.tasks": a.tasks, "experiment.n_demos": a.n_demos, "experiment.seed": a.seed,
         "train.steps": a.steps, "train.out_dir": a.out}.items() if v is not None}

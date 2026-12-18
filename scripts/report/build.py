@@ -74,23 +74,23 @@ def episodes(folder):
 
 
 # ------------------------------------------------------------------ training curves (log y)
-def curve_chart(runs, tag, title, ymin, ymax, ticks):
+def curve_chart(runs, tag, title, ymin, ymax, ticks, xmax=30000, smooth=0.9):
     """runs: (run, css class, dashed)"""
     W, H, L, R, T, B = 640, 270, 52, 14, 14, 34
     pw, ph = W - L - R, H - T - B
-    lx = lambda s: L + pw * s / 30000
+    lx = lambda s: L + pw * s / xmax
     ly = lambda v: T + ph * (1 - (math.log10(max(v, ymin)) - math.log10(ymin)) / (math.log10(ymax) - math.log10(ymin)))
     g = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{title}">']
     for t in ticks:
         y = ly(t)
         g.append(f'<line class="grid" x1="{L}" x2="{W - R}" y1="{y:.1f}" y2="{y:.1f}"/>'
                  f'<text class="tick" x="{L - 6}" y="{y + 3.5:.1f}" text-anchor="end">{t:g}</text>')
-    for s in [0, 10000, 20000, 30000]:
+    for s in range(0, xmax + 1, xmax // 3 if xmax <= 30000 else 10000):
         g.append(f'<text class="tick" x="{lx(s):.1f}" y="{H - 14}" text-anchor="middle">{s // 1000}k</text>')
     g.append(f'<text class="tick" x="{L + pw / 2}" y="{H - 1}" text-anchor="middle">training step</text>')
     for run, cls, dashed in runs:
         pts = curves[run][tag]
-        vals = ema([p[1] for p in pts])
+        vals = ema([p[1] for p in pts], smooth)
         d = " ".join(f"{'M' if i == 0 else 'L'}{lx(p[0]):.1f},{ly(v):.1f}" for i, (p, v) in enumerate(zip(pts, vals)))
         g.append(f'<path class="line {cls}{" dash" if dashed else ""}" d="{d}"/>')
     g.append("</svg>")
@@ -167,9 +167,17 @@ def last_mean(run, tag, k=10):
     return sum(v) / len(v)
 
 
-def minutes(run):
+def minutes(run, steps=30000):
     sps = [v for s, v in curves[run]["train/steps_per_s"] if s > 1000]
-    return 30000 / (sum(sps) / len(sps)) / 60
+    return steps / (sum(sps) / len(sps)) / 60
+
+
+def mcnemar_p(b, c):
+    """Exact two-sided McNemar test: b, c = layouts won by only one side."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
 
 
 def stage_cells(s):
@@ -281,6 +289,54 @@ plan_rows.insert(0, f"<tr class=dim><td>PyTorch FP32</td><td>n/a</td><td class=n
 V["VID_DEP"] = videos(base + "_trt-fp16", [(32, "TensorRT FP16"), (8, "TensorRT FP16; succeeds in PyTorch")], "trt_fp16") \
     + videos(base + "_trt-int8_planned", [(40, "TensorRT INT8 planned"), (8, "TensorRT INT8 planned")], "trt_int8")
 
+# ------------------------------------------------------------------ section: SmolVLA generalist
+SV_RUN = "smolvla_8tasks_alldemos_chunk50_seed0_run5"
+SV = {key: f"{key}_{SV_RUN}_060000" for key, *_ in FINAL}
+SHORT = {"goal_bowl_stove": "goal stove", "goal_bowl_plate": "goal plate", "spatial_between": "spatial between",
+         "spatial_next_ramekin": "spatial ramekin", "object_cream_cheese": "cream cheese", "object_butter": "butter",
+         "long_stove_moka": "stove + moka", "long_soup_cheese": "soup + cheese"}
+fig_sv_loss = curve_chart([(SV_RUN, "s4", False)], "train/loss",
+                          "SmolVLA generalist: flow-matching loss on all 8 tasks (EMA-smoothed, log scale)",
+                          0.01, 0.5, [0.01, 0.02, 0.05, 0.1, 0.2, 0.5], xmax=60000, smooth=0.97)
+sv_chart_rows, sv_strip_rows, sv_rows = [], [], []
+tot = dict(a=0, s=0, b=0, c=0, both=0, none=0)
+for key, run, folder, exe in FINAL:
+    a, s, t = summary(folder), summary(SV[key]), TASKS[key]
+    ea, es = episodes(folder), episodes(SV[key])
+    assert (ea.seed == es.seed).all()  # same layouts and seeds: a paired comparison
+    both = int((ea.success & es.success).sum()); b = int((ea.success & ~es.success.astype(bool)).sum())
+    c = int((~ea.success.astype(bool) & es.success).sum()); none = 50 - both - b - c
+    p = mcnemar_p(b, c)
+    for k, v in dict(a=a["successes"], s=s["successes"], b=b, c=c, both=both, none=none).items():
+        tot[k] += v
+    cls = SUITE_CLS[t["suite"]]
+    sv_chart_rows += [(key, f"ACT specialist · {exe}", a["successes"], 50, "m"), ("", "SmolVLA generalist", s["successes"], 50, cls)]
+    sv_strip_rows += [(f"{SHORT[key]} · ACT", folder), (f"{SHORT[key]} · VLA", SV[key])]
+    d = (s["successes"] - a["successes"]) * 2
+    pill = f'<span class="pill bad">p {p:.3f}</span>' if p < 0.05 else f'<span class="pill todo">p {p:.2f}</span>'
+    sv_rows.append(
+        f"<tr><td><code>{key}</code></td><td class=n>{a['successes']}/50</td><td class=n>{s['successes']}/50</td>"
+        f"<td class=n>{'+' if d > 0 else ''}{d}</td><td class=n>{both} · {b} · {c} · {none}</td><td class=n>{pill}</td>"
+        f"{stage_cells(s)}<td class=n>{s['mean_steps_success']:.0f} / {a['mean_steps_success']:.0f}</td></tr>")
+p_all = mcnemar_p(tot["b"], tot["c"])
+lo_a, hi_a = wilson(tot["a"], 400); lo_s, hi_s = wilson(tot["s"], 400)
+sv_rows.append(
+    f"<tr class=hl><td>all 8 tasks</td><td class=n>{tot['a']}/400</td><td class=n>{tot['s']}/400</td>"
+    f"<td class=n>{(tot['s'] - tot['a']) / 4:+.2f}</td><td class=n>{tot['both']} · {tot['b']} · {tot['c']} · {tot['none']}</td>"
+    f"<td class=n><span class=\"pill bad\">p {p_all:.4f}</span></td><td class=n></td><td class=n></td><td class=n></td><td class=n></td></tr>")
+fig_sv = rate_chart(sv_chart_rows, "Per task: ACT specialist (grey) and the one SmolVLA generalist (colour), 50 fixed layouts, 95% Wilson interval")
+fig_sv_strip = failure_strip(sv_strip_rows, "Which of the 50 layouts failed (red): ACT specialist vs SmolVLA generalist, same layout in each column")
+act_minutes = sum(minutes(run) for _, run, _, _ in FINAL)
+sv_hours = minutes(SV_RUN, 60000) / 60
+SV_TOTALS = (f"{tot['s']}/400 = {tot['s'] / 4:.1f}% (95% CI {lo_s:.1%}–{hi_s:.1%}) for SmolVLA against "
+             f"{tot['a']}/400 = {tot['a'] / 4:.1f}% ({lo_a:.1%}–{hi_a:.1%}) for the eight specialists")
+V["VID_SV_GOAL"] = videos(SV["goal_bowl_stove"], [(26, "“put the bowl on the stove”")], "vla_goal_stove") \
+    + videos(SV["goal_bowl_plate"], [(25, "“put the bowl on the plate”")], "vla_goal_plate")
+V["VID_SV_FAIL"] = videos(SV["spatial_between"], [(41, "spatial between: 10 grasp attempts at the bowls by the plate"),
+                                                  (47, "spatial between: 5 grasp attempts, bowl never lifted")], "vla_spatial_between") \
+    + videos(SV["long_soup_cheese"], [(24, "soup + cheese"), (3, "soup + cheese: 19 grasp attempts, soup never lifted"),
+                                      (49, "soup + cheese: 13 grasp attempts, soup never lifted")], "vla_long_soup")
+
 # ------------------------------------------------------------------ dataset tables
 SUITE_DESC = {"libero_spatial": "Same objects; the target bowl is identified by where it sits.",
               "libero_object": "Same kind of scene; a different grocery item to pick each task.",
@@ -298,7 +354,10 @@ task_rows = "".join(
 html = TEMPLATE.read_text()
 fills = dict(FIG_L1=fig_l1, LEGEND=legend, TRAIN_ROWS="".join(train_rows), FIG_ALL=fig_all,
              OVERVIEW_ROWS="".join(overview_rows), FIG_CC=fig_cc, FIG_B=fig_b, FIG_DEP=fig_dep, FIG_STRIP=fig_strip,
-             DEP_ROWS="".join(dep_rows), PLAN_ROWS="".join(plan_rows), SUITE_ROWS=suite_rows, TASK_ROWS=task_rows, **V)
+             DEP_ROWS="".join(dep_rows), PLAN_ROWS="".join(plan_rows), SUITE_ROWS=suite_rows, TASK_ROWS=task_rows,
+             FIG_SV_LOSS=fig_sv_loss, FIG_SV=fig_sv, FIG_SV_STRIP=fig_sv_strip, SV_ROWS="".join(sv_rows),
+             SV_TOTALS=SV_TOTALS, SV_P=f"{p_all:.4f}", SV_B=str(tot["b"]), SV_C=str(tot["c"]),
+             ACT_HOURS=f"{act_minutes / 60:.1f}", SV_HOURS=f"{sv_hours:.1f}", **V)
 for k, v in fills.items():
     html = html.replace("{{" + k + "}}", v)
 assert "{{" not in html, html[html.index("{{"):html.index("{{") + 40]

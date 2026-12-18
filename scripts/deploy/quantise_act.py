@@ -6,7 +6,9 @@
 Precision plans (skill_pipeline.deploy.precision.PLANS; the groups are G1..G10 from docs/act_quantisation.html):
     fp16           everything FP16, the baseline every INT8 plan is compared against
     int8_planned   INT8 on the groups we expected to be safe (G1 stem+layer1, G3 layer3, G6 encoder
-                   attention, G7 encoder FFN, G8 decoder cross-attention); everything else FP16
+                   attention, G7 encoder FFN, G8 decoder cross-attention); everything else FP16.
+                   Only weight layers are INT8; attention products (Q.K^T, softmax.V) stay FP16 / FP32
+                   because TensorRT 11.5's fused INT8 attention is wrong (precision.int8_nodes)
     int8_all       INT8 on every group, as a reference for "how bad can it get"
 
 Steps for every plan:
@@ -40,7 +42,7 @@ import torch  # noqa: E402
 
 from skill_pipeline.checkpoints import load_policy  # noqa: E402
 from skill_pipeline.deploy.export import INPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
-from skill_pipeline.deploy.precision import FP32_SCOPES, GROUPS, PLANS, fp32_nodes, node_groups  # noqa: E402
+from skill_pipeline.deploy.precision import FP32_SCOPES, GROUPS, PLANS, fp32_nodes, int8_nodes, node_groups  # noqa: E402
 from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine  # noqa: E402
 
 N_EXEC = 10  # actions actually executed per prediction with n_action_steps 10
@@ -77,7 +79,11 @@ def make_int8(fp32_onnx: Path, out: Path, nodes: list[str], keep_fp32: list[str]
     moq.quantize(str(fp32_onnx), quantize_mode="int8", calibration_data=calib, calibration_method=method,
                  nodes_to_quantize=[f"^{n}$" for n in nodes],   # exact names (modelopt uses re.match)
                  high_precision_dtype="fp32", calibration_eps=["cuda:0", "cpu"], output_path=str(qdq_fp32),
-                 log_level="WARNING")
+                 log_level="WARNING",
+                 # modelopt skips MatMuls whose output has a dimension of 1 ("GEMV", no tensor cores). ACT's
+                 # attention runs sequence-first, so at batch 1 every Q/K/V projection outputs (tokens, 1, 512)
+                 # and would be skipped although it is a full 130x512x512 GEMM.
+                 enable_gemv_detection_for_trt=False)
     to_fp16(qdq_fp32, out, keep_fp32)
     qdq_fp32.unlink()
 
@@ -86,11 +92,14 @@ def qdq_summary(onnx_path: Path, groups: dict[str, str]) -> dict:
     """Which groups actually got INT8 markers: count quantised Conv/MatMul/Gemm per group."""
     m = onnx.load(str(onnx_path), load_external_data=False)
     producers = {o: n for n in m.graph.node for o in n.output}
-    per_group = Counter()
-    for n in m.graph.node:
-        if n.name in groups and any(producers.get(i) is not None and producers[i].op_type == "DequantizeLinear"
-                                    for i in n.input):
-            per_group[groups[n.name]] += 1
+
+    def from_dq(t: str) -> bool:      # DequantizeLinear -> (Cast ->) layer: the FP16 step may insert a Cast
+        p = producers.get(t)
+        while p is not None and p.op_type == "Cast":
+            p = producers.get(p.input[0])
+        return p is not None and p.op_type == "DequantizeLinear"
+
+    per_group = Counter(groups[n.name] for n in m.graph.node if n.name in groups and any(map(from_dq, n.input)))
     return dict(sorted(per_group.items(), key=lambda kv: int(kv[0][1:]) if kv[0][1:].isdigit() else 99))
 
 
@@ -157,46 +166,48 @@ def main():
         int8_groups = PLANS[plan]
         print(f"\n=== {plan}: INT8 on {int8_groups or 'nothing'}, FP16 elsewhere")
 
-    #     t0 = time.perf_counter()
-    #     if not int8_groups:
-    #         to_fp16(fp32_onnx, variant, keep_fp32)
-    #         qdq = {}
-    #     else:
-    #         nodes = [n for n, g in groups.items() if g in int8_groups]
-    #         make_int8(fp32_onnx, variant, nodes, keep_fp32, calib, a.calib_method)
-    #         qdq = qdq_summary(variant, groups)
-    #         print(f"    INT8 layers per group: {qdq}")
-    #     prep_s = time.perf_counter() - t0
+        t0 = time.perf_counter()
+        if not int8_groups:
+            to_fp16(fp32_onnx, variant, keep_fp32)
+            qdq = {}
+        else:
+            nodes = int8_nodes(fp32_model, int8_groups)
+            make_int8(fp32_onnx, variant, nodes, keep_fp32, calib, a.calib_method)
+            qdq = qdq_summary(variant, groups)
+            print(f"    INT8 layers per group: {qdq}")
+        prep_s = time.perf_counter() - t0
 
-    #     info = build_engine(variant, engine)
-    #     print(f"    engine built in {info['build_s']}s, {info['engine_mb']} MB")
+        info = build_engine(variant, engine)
+        print(f"    engine built in {info['build_s']}s, {info['engine_mb']} MB")
 
-    #     runner = TRTRunner(engine)
-    #     with torch.inference_mode():
-    #         got = np.concatenate([runner(**f)["actions"].float().cpu().numpy() for f in gpu_eval])
-    #         lat = latency_ms(lambda: runner(**f0), a.latency_iters)
-    #     err = compare(ref, got)
-    #     results[plan] = dict(int8_groups=int8_groups, int8_layers_per_group=qdq, onnx_prep_s=round(prep_s, 1),
-    #                          **info, io_types=runner.io_types(), vs_fp32=err, latency_ms=lat)
-    #     print(f"    vs FP32: executed-action error mean {err['exec_mean_abs']:.4f} (p99 {err['exec_p99_abs']:.4f}), "
-    #           f"max {err['max_abs']:.4f}, gripper flips {err['gripper_flips_exec']}/{err['exec_actions']}")
-    #     print(f"    latency {lat['median']:.2f} ms median, {lat['p99']:.2f} ms p99")
-    #     del runner
-    #     torch.cuda.empty_cache()
+        runner = TRTRunner(engine)
+        with torch.inference_mode():
+            got = np.concatenate([runner(**f)["actions"].float().cpu().numpy() for f in gpu_eval])
+            lat = latency_ms(lambda: runner(**f0), a.latency_iters)
+        err = compare(ref, got)
+        results[plan] = dict(int8_groups=int8_groups, int8_layers_per_group=qdq, onnx_prep_s=round(prep_s, 1),
+                             **info, io_types=runner.io_types(), vs_fp32=err, latency_ms=lat)
+        print(f"    vs FP32: executed-action error mean {err['exec_mean_abs']:.4f} (p99 {err['exec_p99_abs']:.4f}), "
+              f"max {err['max_abs']:.4f}, gripper flips {err['gripper_flips_exec']}/{err['exec_actions']}")
+        print(f"    latency {lat['median']:.2f} ms median, {lat['p99']:.2f} ms p99")
+        del runner
+        torch.cuda.empty_cache()
 
-    # meta = dict(export=str(a.export_dir), checkpoint=str(ckpt), calib_frames=len(calib_frames),
-    #             eval_frames=len(eval_frames), calib_method=a.calib_method, gpu=torch.cuda.get_device_name(0),
-    #             note="errors are in normalised action units; latency is the network only, batch 1, this GPU")
-    # (a.export_dir / "quantise_results.json").write_text(json.dumps(dict(meta=meta, results=results), indent=2))
+    meta = dict(export=str(a.export_dir), checkpoint=str(ckpt), calib_frames=len(calib_frames),
+                eval_frames=len(eval_frames), calib_method=a.calib_method, gpu=torch.cuda.get_device_name(0),
+                note="errors are in normalised action units; latency is the network only, batch 1, this GPU")
+    res_file = a.export_dir / "quantise_results.json"       # keep the results of plans not rebuilt this time
+    old = json.loads(res_file.read_text())["results"] if res_file.exists() else {}
+    res_file.write_text(json.dumps(dict(meta=meta, results={**old, **results}), indent=2))
 
-    # print(f"\n{'plan':14s} {'INT8 groups':28s} {'exec err':>9s} {'p99':>8s} {'flips':>6s} {'median ms':>10s} {'p99 ms':>8s}")
-    # print(f"{'pytorch_fp32':14s} {'-':28s} {0:9.4f} {0:8.4f} {0:6d} {torch_lat['median']:10.2f} {torch_lat['p99']:8.2f}")
-    # for plan in a.plans:
-    #     r = results[plan]
-    #     e, lt = r["vs_fp32"], r["latency_ms"]
-    #     print(f"{plan:14s} {','.join(r['int8_groups']) or '-':28s} {e['exec_mean_abs']:9.4f} {e['exec_p99_abs']:8.4f} "
-    #           f"{e['gripper_flips_exec']:6d} {lt['median']:10.2f} {lt['p99']:8.2f}")
-    # print(f"\nwrote {a.export_dir / 'quantise_results.json'}")
+    print(f"\n{'plan':14s} {'INT8 groups':28s} {'exec err':>9s} {'p99':>8s} {'flips':>6s} {'median ms':>10s} {'p99 ms':>8s}")
+    print(f"{'pytorch_fp32':14s} {'-':28s} {0:9.4f} {0:8.4f} {0:6d} {torch_lat['median']:10.2f} {torch_lat['p99']:8.2f}")
+    for plan in a.plans:
+        r = results[plan]
+        e, lt = r["vs_fp32"], r["latency_ms"]
+        print(f"{plan:14s} {','.join(r['int8_groups']) or '-':28s} {e['exec_mean_abs']:9.4f} {e['exec_p99_abs']:8.4f} "
+              f"{e['gripper_flips_exec']:6d} {lt['median']:10.2f} {lt['p99']:8.2f}")
+    print(f"\nwrote {a.export_dir / 'quantise_results.json'}")
 
 
 if __name__ == "__main__":

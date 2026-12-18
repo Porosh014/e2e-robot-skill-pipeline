@@ -4,6 +4,11 @@
         --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model \
         --m 50 --n 3
 
+    # any policy type works (ACT, SmolVLA): the checkpoint's config says which one it is. The SmolVLA
+    # generalist is evaluated per task with the same checkpoint (all 8: scripts/eval/evaluate_smolvla_generalist.sh)
+    python scripts/eval/evaluate_libero.py --task object_butter --m 50 --n 3 \
+        --checkpoint outputs/train_libero/smolvla_8tasks_alldemos_chunk50_seed0/checkpoints/last/pretrained_model
+
     # harder: move the cream cheese up to 5 cm from its usual spot, and add action noise
     python scripts/eval/evaluate_libero.py --task object_cream_cheese --checkpoint ... --m 50 --n 3 \
         --object-shift 0.05 --action-noise 0.05
@@ -44,6 +49,26 @@ from skill_pipeline.utils import unique_dir
 VIDEO_FPS = 20  # LIBERO's controller runs at 20 steps per second, so videos play in real time
 
 
+def _te_arg(s: str):
+    return s.lower() if s.lower() in ("auto", "none") else float(s)
+
+
+def resolve_execution(a) -> str:
+    """Turn --temporal-ensemble-coeff 'auto'/'none' into a number or None, from the checkpoint's policy type.
+    'auto' keeps ACT's old default (0.01, which overrides --n-action-steps: pass 'none' for chunked
+    execution); SmolVLA has no temporal ensembling, so it uses --n-action-steps or its config's value."""
+    from lerobot.configs.policies import PreTrainedConfig
+
+    policy_type = PreTrainedConfig.from_pretrained(a.checkpoint).type
+    if a.temporal_ensemble_coeff == "auto":
+        a.temporal_ensemble_coeff = 0.01 if policy_type == "act" else None
+    elif a.temporal_ensemble_coeff == "none":
+        a.temporal_ensemble_coeff = None
+    if a.engine and policy_type != "act":
+        raise SystemExit(f"--engine runs an exported ACT network; this checkpoint is {policy_type}")
+    return policy_type
+
+
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--task", required=True, choices=[t.key for t in EXPERIMENT_TASKS])
@@ -64,8 +89,9 @@ def parse_args():
     g.add_argument("--max-steps", type=int, default=None, help="episode time limit (default: LIBERO's per suite)")
     c = p.add_argument_group("how the policy is executed (no retraining needed)")
     c.add_argument("--n-action-steps", type=int, default=None, help="execute this many actions per prediction")
-    c.add_argument("--temporal-ensemble-coeff", type=lambda s: None if s.lower() == "none" else float(s),
-                   default=0.01, help="e.g. 0.01 = temporal ensembling; 'none' switches it off")
+    c.add_argument("--temporal-ensemble-coeff", type=_te_arg, default="auto",
+                   help="e.g. 0.01 = temporal ensembling; 'none' switches it off; "
+                        "'auto' (default) = 0.01 for ACT, none for policies without ensembling (SmolVLA)")
     c.add_argument("--engine", type=Path, default=None,
                    help="run the network as this TensorRT engine (from scripts/deploy/quantise_act.py) instead of PyTorch; "
                         "the action queue / ensembling and pre/post-processing stay identical")
@@ -84,6 +110,7 @@ def default_out(a) -> Path:
 
 def main():
     a = parse_args()
+    resolve_execution(a)  # before default_out(): the folder name records the real setting
     task = get_task(a.task)
     out = a.out or default_out(a)
     (out / "videos").mkdir(parents=True, exist_ok=True)
@@ -97,7 +124,7 @@ def main():
         use_engine(policy, a.engine, a.device)
         print(f"network: TensorRT engine {a.engine}")
     print(f"policy {policy.config.type} from {a.checkpoint}  (chunk {policy.config.chunk_size}, "
-          f"executes {policy.config.n_action_steps}, ensembling {policy.config.temporal_ensemble_coeff})")
+          f"executes {policy.config.n_action_steps}, ensembling {getattr(policy.config, 'temporal_ensemble_coeff', None)})")
 
     variation = sim.Variation(random_layout=a.random_layout, layout_offset=a.layout_offset,
                               object_shift=a.object_shift, shift_object=a.shift_object, action_noise=a.action_noise)

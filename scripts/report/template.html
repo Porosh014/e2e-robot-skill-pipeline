@@ -106,13 +106,13 @@ figure { margin: 0; }
 <main class="page">
 <header>
   <h1>Specialist vs Generalist on LIBERO</h1>
-  <p class="lede">One small ACT policy per task, compared against one SmolVLA policy that learns all tasks and reads the instruction. Same demonstrations, same simulator, same evaluation protocol. A second track takes the specialists to TensorRT for an embedded GPU.</p>
+  <p class="lede">One small ACT policy per task, compared against one SmolVLA policy that learns all tasks and reads the instruction. Same demonstrations, same simulator, same evaluation protocol. The eight specialists solve 92.8% of the 400 benchmark episodes, the one generalist 85.5%, with most of the gap on a single task. A second track takes the specialists to TensorRT for an embedded GPU.</p>
   <div class="meta">
     <span>specialists evaluated<b>8 / 8</b></span>
-    <span>generalist<b>not started</b></span>
+    <span>generalist<b>85.5% on 8 tasks</b></span>
     <span>TensorRT, desktop<b>FP16 + INT8</b></span>
     <span>TensorRT, Jetson<b>next</b></span>
-    <span>last updated<b>2026-11-22</b></span>
+    <span>last updated<b>2026-11-29</b></span>
   </div>
   <nav class="toc" aria-label="Contents">
     <ol>
@@ -124,6 +124,7 @@ figure { margin: 0; }
       <li><a href="#object">Object suite: two training rounds</a></li>
       <li><a href="#goal-spatial">Goal and spatial suites</a></li>
       <li><a href="#long">Long-horizon suite</a></li>
+      <li><a href="#generalist">Generalist: SmolVLA</a></li>
       <li><a href="#deploy">TensorRT deployment</a></li>
       <li><a href="#next">Status and next steps</a></li>
       <li><a href="#reproduce">Reproducing</a></li>
@@ -139,13 +140,13 @@ figure { margin: 0; }
   <thead><tr><th></th><th>Specialist</th><th>Generalist</th></tr></thead>
   <tbody>
     <tr><td>Model</td><td>ACT (Action Chunking Transformer)</td><td>SmolVLA</td></tr>
-    <tr><td>Parameters</td><td>51.6 M</td><td>~450 M</td></tr>
+    <tr><td>Parameters</td><td>51.6 M</td><td>450 M, of which 99.9 M are fine-tuned</td></tr>
     <tr><td>Models trained</td><td>8, one per task</td><td>1, shared by all tasks</td></tr>
     <tr><td>Inputs</td><td>2 camera images + robot state</td><td>2 camera images + robot state + instruction</td></tr>
     <tr><td>Training data</td><td>demos of its own task</td><td>demos of all 8 tasks</td></tr>
   </tbody>
 </table></div>
-<p>The comparison covers four things: per-task success rate, data efficiency (10, 25 or all demos per task), robustness to scene changes the demos did not contain (shifted objects, noisy actions), and cost (training time, inference speed). Cost includes what it takes to run each policy on robot-side hardware, which is why the deployment track in section 9 exists.</p>
+<p>The comparison covers four things: per-task success rate, data efficiency (10, 25 or all demos per task), robustness to scene changes the demos did not contain (shifted objects, noisy actions), and cost (training time, inference speed). Cost includes what it takes to run each policy on robot-side hardware, which is why the deployment track in section 10 exists.</p>
 </section>
 
 <section>
@@ -231,7 +232,7 @@ figure { margin: 0; }
 <p class="muted">Final L1 is the mean over the last 1,000 steps, in normalised action units.</p>
 <p>All runs follow the same shape: L1 falls from about 0.7 to below 0.2 in the first 5k steps, then slowly towards 0.08–0.13. The two long-horizon tasks end highest (0.10 and 0.13). They have the most frames, so 30k steps cover their data fewer times, and their demos contain more variation between operators over a longer task.</p>
 <p>Training loss is a poor predictor of success. Butter run 2 ended with a higher L1 than butter run 1 and is the better policy by 20 points; <code>long_soup_cheese</code> has the highest loss and still succeeds 80% of the time, the same as butter. Only the simulator result is used to compare models.</p>
-<p>In every run the KL term of the CVAE collapses to around 10<sup>−4</sup>, meaning the latent carries almost no information and the decoder acts as a deterministic policy. ACT feeds a zero latent at inference anyway, so this does not affect evaluation, and it means the deployed network does not need the CVAE encoder at all (section 9).</p>
+<p>In every run the KL term of the CVAE collapses to around 10<sup>−4</sup>, meaning the latent carries almost no information and the decoder acts as a deterministic policy. ACT feeds a zero latent at inference anyway, so this does not affect evaluation, and it means the deployed network does not need the CVAE encoder at all (section 10).</p>
 </section>
 
 <section>
@@ -242,7 +243,7 @@ figure { margin: 0; }
   <tbody>{{OVERVIEW_ROWS}}</tbody>
 </table></div>
 <p>Six of the eight specialists are at 92% or above, and both goal tasks are at 50/50. The two weakest tasks, butter and soup-and-cheese, sit at 80%, and they are weak for different reasons: butter is a precise grasp on a flat box, soup-and-cheese is a long sequence where the second half goes wrong. The last column compares the mean length of successful episodes with the mean demo length. Every specialist finishes its successful episodes 9–23% faster than the demos. The policy reproduces the operators' motion without their pauses and hesitations.</p>
-<p class="note">The execution setting is not the same for every row. The six tasks trained with chunk 20 from the start were evaluated with temporal ensembling (coefficient 0.01); the two object tasks with re-planning every 10. On butter, the same chunk-20 checkpoint scored 80% with re-planning and 52% with ensembling, so the setting can matter by tens of points. Before the specialist numbers are compared against SmolVLA, all eight will be evaluated under one setting.</p>
+<p class="note">The execution setting is not the same for every row. The six tasks trained with chunk 20 from the start were evaluated with temporal ensembling (coefficient 0.01); the two object tasks with re-planning every 10. On butter, the same chunk-20 checkpoint scored 80% with re-planning and 52% with ensembling, so the setting can matter by tens of points. Section 9 compares these numbers with SmolVLA as they stand, each specialist with the setting that worked best for it, which tilts the comparison towards ACT.</p>
 </section>
 
 <section>
@@ -304,7 +305,68 @@ figure { margin: 0; }
 </section>
 
 <section>
-<h2 id="deploy">9. TensorRT deployment</h2>
+<h2 id="generalist">9. Generalist: one SmolVLA for all eight tasks</h2>
+<p>SmolVLA is a vision-language-action model. A small vision-language model (SmolVLM2: a SigLIP image encoder and 16 language-model layers) reads both camera images, the instruction and the robot state. A smaller transformer, the action expert, attends to those features and turns random noise into a chunk of 50 actions in 10 flow-matching steps. One model was fine-tuned from the public <code>lerobot/smolvla_base</code> checkpoint on the same 361 demos the eight specialists were trained on, all eight tasks mixed in every batch. Nothing tells it which task a scene belongs to except the instruction; the instruction strings in the training data match the simulator's word for word for all eight tasks.</p>
+
+<h3>Setup</h3>
+<div class="tbl"><table>
+  <thead><tr><th>Group</th><th>Setting</th><th>Value</th></tr></thead>
+  <tbody>
+    <tr><td>Data</td><td>demos</td><td>all demos of the 8 tasks: 361 demos, 55,684 frames; each batch mixes tasks in proportion to their frames, so the two long tasks get about twice the weight of a goal task</td></tr>
+    <tr><td></td><td>normalisation</td><td>state and action: the same whole-dataset mean / std as the specialists; images: none (SmolVLA scales them to [−1, 1] itself)</td></tr>
+    <tr><td>Model</td><td>starting point</td><td><code>lerobot/smolvla_base</code>, 450 M parameters; inputs read under the dataset's own camera names, state and action padded to 32 inside the model</td></tr>
+    <tr><td></td><td>what trains</td><td>action expert, state projection and action layers: 99.9 M parameters. The vision-language model stays frozen.</td></tr>
+    <tr><td>Optimisation</td><td>steps × batch</td><td>60,000 × 32 = about 34 passes over the data, the same exposure per frame as the specialists</td></tr>
+    <tr><td></td><td>optimiser</td><td>AdamW, lr 1e-4 with 1,000 warm-up steps and cosine decay to 2.5e-6, betas 0.9 / 0.95, grad clip 10</td></tr>
+    <tr><td>Execution</td><td>at evaluation</td><td>chunk 50, re-plan every 10 actions, for all 8 tasks. SmolVLA has no temporal ensembling.</td></tr>
+    <tr><td>Hardware</td><td>speed</td><td>1.2 steps/s, limited by the GPU, {{SV_HOURS}} h in total; peak GPU memory 7.7 GiB</td></tr>
+  </tbody>
+</table></div>
+{{FIG_SV_LOSS}}
+<p>The loss falls from 0.45 to about 0.02, steeply in the first 10k steps and slowly after that, with no sign of instability. As with ACT, the loss is only a sanity check: the comparison below is made in the simulator.</p>
+<p class="note">The first launches crashed the desktop a few minutes in. The training loop fed batches through <code>itertools.cycle</code>, which keeps a copy of every batch it returns so it can replay them. With two float camera images per sample that is about 1.6 MB per frame: 11 GB for one specialist's data, which fit in the 31 GB of RAM unnoticed, and 87 GB for all eight tasks, which did not. The loop now re-iterates the data loader each epoch, which uses no extra memory and reshuffles every epoch. The specialists in sections 4–8 were trained with the old loop, so after their first epoch they saw the same batches in the same order.</p>
+
+<h3>Results against the specialists</h3>
+<p>Both sides were evaluated on the same 50 fixed layouts with the same seeds, so each layout gives a paired outcome. Overall: {{SV_TOTALS}}. On the layouts where only one side succeeded, the specialists won {{SV_B}} and the generalist {{SV_C}} (exact McNemar test, p = {{SV_P}}).</p>
+{{FIG_SV}}
+<div class="tbl"><table>
+  <thead><tr><th>Task</th><th class="n">ACT</th><th class="n">SmolVLA</th><th class="n">Δ points</th><th class="n">Both · ACT only · VLA only · neither</th><th class="n">Paired test</th><th class="n">VLA never reached</th><th class="n">VLA not lifted</th><th class="n">VLA not placed</th><th class="n">Steps: VLA / ACT</th></tr></thead>
+  <tbody>{{SV_ROWS}}</tbody>
+</table></div>
+{{FIG_SV_STRIP}}
+<ul>
+  <li><b>It follows the instruction.</b> On the goal pair, where only the target word differs, one model scores 96% on both and never takes the bowl to the wrong target; its four misses are three bowls not set down in time and one not lifted. A single ACT model could not do this at all, since ACT has no language input. The specialists reach 100% only because each target has its own model.</li>
+  <li><b>Object tasks are level.</b> Cream cheese is 49/50 for both. On butter the generalist is ahead, 43 against 40, with fewer reached-but-not-lifted episodes (5 against 8); the paired test cannot separate them.</li>
+  <li><b>Spatial tasks are 12–14 points lower</b> (p ≈ 0.07 each). The spatial-between failures stop at the bowls next to the plate and close the gripper 3–11 times without lifting; five of the seven stop 5.6–6.4 cm from the target bowl's centre, against a median of 5.1 cm in successful episodes, where the gripper takes the rim. Those five look like near misses; the other two, at 8.4 and 10.4 cm, may have gone for the other bowl. The videos are too small to tell.</li>
+  <li><b>Soup and cream cheese is the one clear loss</b>, 27 against 40 (p = 0.007). 17 of the 23 failures reach the soup can, with the hand 1.5–4.9 cm from it, and never lift it: the gripper closes 7–31 times per episode until the 520-step limit. The specialist's failures on this task were also around the grasp, but fewer.</li>
+  <li><b>When it succeeds, it moves like the specialist.</b> Successful episodes take within 16 steps of the specialist's on every task. Its losses are grasp precision on small and round objects, not confusion about the task.</li>
+</ul>
+<p class="note">The comparison favours ACT in two ways. Each specialist is evaluated with the execution setting that worked best for it (section 5), while SmolVLA uses one untuned setting for all eight tasks. And only SmolVLA's final checkpoint has been evaluated; the 10k–50k checkpoints are saved but untested. Each side is also a single training run, and with 50 episodes per task most per-task gaps are within noise. Long soup-and-cheese is the exception.</p>
+
+<h3>Cost</h3>
+<div class="tbl"><table>
+  <thead><tr><th></th><th>8 ACT specialists</th><th>1 SmolVLA generalist</th></tr></thead>
+  <tbody>
+    <tr><td>Models to train and serve</td><td class="n">8</td><td class="n">1</td></tr>
+    <tr><td>Parameters</td><td class="n">8 × 51.6 M, all trained</td><td class="n">450 M, 99.9 M trained</td></tr>
+    <tr><td>Training time</td><td class="n">{{ACT_HOURS}} h in total</td><td class="n">{{SV_HOURS}} h</td></tr>
+    <tr><td>Episode speed, simulator included</td><td class="n">31–57 steps/s</td><td class="n">24–36 steps/s</td></tr>
+    <tr><td>Adding a task</td><td>train another model</td><td>add its demos to the mix and fine-tune; the instruction selects it</td></tr>
+  </tbody>
+</table></div>
+
+<div class="rollouts">
+  <h4>Rollouts · SmolVLA · same model, two instructions on the goal scene</h4>
+  {{VID_SV_GOAL}}
+</div>
+<div class="rollouts">
+  <h4>Rollouts · SmolVLA · where it loses: spatial between (first two), soup + cheese (last three)</h4>
+  {{VID_SV_FAIL}}
+</div>
+</section>
+
+<section>
+<h2 id="deploy">10. TensorRT deployment</h2>
 <p>A policy that only runs on a desktop GPU is half a result. The target here is an NVIDIA Jetson Orin Nano (8 GB shared memory, Ampere GPU with FP16 and INT8 tensor cores, no FP8), the kind of computer that sits on a robot. The question is whether the policy's actions, and more importantly its success rate, survive conversion to TensorRT and reduced precision. The whole chain was first built and validated on the desktop, using the cream cheese specialist (98%) as the test model. The Jetson run is the next step.</p>
 
 <h3>What goes into the engine</h3>
@@ -369,25 +431,32 @@ figure { margin: 0; }
 </section>
 
 <section>
-<h2 id="next">10. Status and next steps</h2>
+<h2 id="next">11. Status and next steps</h2>
+<p>Done: eight ACT specialists (section 5), one SmolVLA generalist on all eight tasks (section 9), and the cream cheese specialist on TensorRT FP16 and INT8 on the desktop (section 10).</p>
 <ul>
+  <li>SmolVLA execution sweep: re-plan every 5, 20 and 50 actions. It needs no retraining and gives SmolVLA the tuning the specialists already had.</li>
+  <li>Evaluate SmolVLA's 30k–50k checkpoints to see whether the last 30k steps still helped.</li>
+  <li>Long soup-and-cheese: study the grasp-retry loop in the failure videos, then try weighting that task higher or unfreezing the vision encoder.</li>
   <li>Re-evaluate all eight specialists under one execution setting, and retrain cream cheese with chunk 20 so all specialists share one config.</li>
-  <li>TensorRT on the Jetson Orin Nano: open-loop and hardware-in-the-loop replication of the cream cheese engines (section 9).</li>
-  <li>Data-efficiency runs with 10 and 25 demos per task.</li>
-  <li>SmolVLA: a short memory and speed check on the 16 GB GPU, then one run on all eight tasks (361 demos, 55,684 frames).</li>
-  <li>Robustness: shifted objects and action noise, using the evaluation script's scene options.</li>
+  <li>TensorRT on the Jetson Orin Nano: open-loop and hardware-in-the-loop replication of the cream cheese engines (section 10), then SmolVLA.</li>
+  <li>Data-efficiency runs with 10 and 25 demos per task, and robustness with shifted objects and action noise.</li>
 </ul>
 </section>
 
 <section>
-<h2 id="reproduce">11. Reproducing</h2>
+<h2 id="reproduce">12. Reproducing</h2>
 <pre><code># train one specialist (settings in the JSON file)
-python scripts/train/train_act_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+python scripts/train/train_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 
 # evaluate on the 50 fixed layouts, save 3 success and 3 failure videos (re-planning every 10)
 python scripts/eval/evaluate_libero.py --task object_butter \
     --checkpoint outputs/train_libero/act_object_butter_alldemos_chunk20_seed0_run2/checkpoints/last/pretrained_model \
     --m 50 --n 3 --n-action-steps 10 --temporal-ensemble-coeff none
+
+# SmolVLA generalist: one run on all 8 tasks (~14 h), then the same checkpoint evaluated per task + summary table
+nohup bash scripts/train/train_smolvla_generalist.sh > outputs/train_libero/smolvla_generalist.log 2>&1 &
+CHECKPOINT=outputs/train_libero/smolvla_8tasks_alldemos_chunk50_seed0_run5/checkpoints/060000/pretrained_model \
+    bash scripts/eval/evaluate_smolvla_generalist.sh
 
 # export to ONNX, build FP16 / INT8 engines, compare with PyTorch
 python scripts/deploy/export_act_onnx.py --checkpoint outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model

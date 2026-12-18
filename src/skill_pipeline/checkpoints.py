@@ -30,12 +30,15 @@ def save_checkpoint(out: Path, step: int, policy, preprocessor, postprocessor) -
 
 def load_policy(checkpoint: Path, device: str, n_action_steps: int | None = None,
                 temporal_ensemble_coeff: float | None = None):
-    """Load any LeRobot policy (ACT now, SmolVLA later) with the processors saved next to it.
+    """Load any LeRobot policy (ACT, SmolVLA) with the processors saved next to it.
 
     n_action_steps / temporal_ensemble_coeff change only how the trained network is USED (how many of
     its predicted actions are executed before predicting again), so they can be set without retraining.
+    Temporal ensembling exists only in ACT; asking for it on another policy is an error, not a no-op.
     """
     config = PreTrainedConfig.from_pretrained(checkpoint)
+    if temporal_ensemble_coeff is not None and not hasattr(config, "temporal_ensemble_coeff"):
+        raise ValueError(f"{config.type} has no temporal ensembling; use n_action_steps instead")
     if temporal_ensemble_coeff is not None:
         config.temporal_ensemble_coeff = temporal_ensemble_coeff
         config.n_action_steps = 1  # ensembling needs a fresh prediction every step

@@ -4,6 +4,7 @@
     PLANS                  which groups are INT8 in each plan; everything else runs in FP16
     FP32_SCOPES            modules kept in FP32 in every plan (a TensorRT kernel bug, see below)
     node_groups(model)     {ONNX node name: group} for every Conv / MatMul / Gemm node
+    int8_nodes(model, gs)  the nodes a plan quantises: weight layers of those groups, no attention products
     fp32_nodes(model)      names of the nodes that must stay FP32
 
 Each ONNX node remembers which PyTorch module it came from ("pkg.torch.onnx.name_scopes"), so every
@@ -32,6 +33,7 @@ GROUPS = {
 PLANS = {
     "fp16": [],
     # "expect safe" groups from our discussion; layer2/layer4/decoder FFN still to be tested, head + state kept FP16
+    # Only the weight layers of a group become INT8, never its attention products (see int8_nodes).
     "int8_planned": ["G1", "G3", "G6", "G7", "G8"],
     "int8_all": ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"],
 }
@@ -71,6 +73,25 @@ def _group_of(scopes: list[str]) -> str | None:
     if "act.encoder.layers." in s:
         return "G6" if ".self_attn" in s else "G7" if ".linear" in s else None
     return None
+
+
+def is_attention_product(node) -> bool:
+    """Q @ K^T and softmax @ V inside an attention block: MatMuls of two activations, no weights.
+    ACT's nn.MultiheadAttention computes them with torch.bmm, so their module scope ends in 'bmm'."""
+    scopes = _scopes(node)
+    return node.op_type == "MatMul" and bool(scopes) and scopes[-1].split("_")[0] == "bmm"
+
+
+def int8_nodes(model, int8_groups: list[str]) -> list[str]:
+    """The nodes a plan quantises: every weight layer (Conv / MatMul / Gemm) of the plan's groups.
+
+    Attention products are left out. With Q/DQ on them and on the Q/K/V projections, TensorRT 11.5 fuses
+    the whole attention into one INT8 kernel that gives wrong results on this GPU (encoder attention 0.29,
+    decoder cross-attention 0.70 mean action error, while onnxruntime runs the same INT8 file at ~0.02).
+    Quantising only the weight layers gives 0.003 for the same blocks. They stay FP16 (FP32 inside G8)."""
+    groups = node_groups(model)
+    products = {n.name for n in model.graph.node if is_attention_product(n)}
+    return [n for n, g in groups.items() if g in int8_groups and n not in products]
 
 
 def node_groups(model) -> dict[str, str]:
