@@ -227,6 +227,21 @@ the decoder's cross-attention. The action head and the state input stay FP16.
 | Executed-action error vs FP32 | – | 0.0007 | 0.010 |
 | Closed loop, 8 tasks | 371/400 | – | 373/400 |
 
+Closed-loop success per task, same 50 layouts and execution setting for both. p is the paired
+(McNemar) test: below 0.05 would mean a real difference.
+
+| Task | PyTorch FP32 | TensorRT INT8 | p |
+|---|---|---|---|
+| goal_bowl_stove | 50/50 | 50/50 | 1.00 |
+| goal_bowl_plate | 50/50 | 50/50 | 1.00 |
+| spatial_between | 49/50 | 49/50 | 1.00 |
+| spatial_next_ramekin | 47/50 | 46/50 | 1.00 |
+| object_cream_cheese | 49/50 | 49/50 | 1.00 |
+| object_butter | 40/50 | 41/50 | 1.00 |
+| long_stove_moka | 46/50 | 47/50 | 1.00 |
+| long_soup_cheese | 40/50 | 41/50 | 1.00 |
+| **Total** | **371/400** | **373/400** | **0.77** |
+
 **Challenges.**
 1. **Wrong FP16 attention kernel.** In FP16, TensorRT replaced the decoder's cross-attention (one query per
    predicted action, looking at 130 image and state tokens) with a fused kernel that computed it wrongly: 90%
@@ -274,6 +289,20 @@ The loop itself stays in Python. Both networks currently run in FP16.
 | One prediction | 123.8 ms | 20.7 ms (6×) |
 | Executed-action error vs FP32 | 0.0053 | 0.0034 |
 | Closed loop, 8 tasks | 342/400 | 348/400 (no significant difference, p = 0.38) |
+
+Closed-loop success per task, same 50 layouts and starting conditions for both:
+
+| Task | PyTorch bf16 | TensorRT FP16 | p |
+|---|---|---|---|
+| goal_bowl_stove | 48/50 | 47/50 | 1.00 |
+| goal_bowl_plate | 48/50 | 49/50 | 1.00 |
+| spatial_between | 43/50 | 47/50 | 0.22 |
+| spatial_next_ramekin | 40/50 | 43/50 | 0.45 |
+| object_cream_cheese | 49/50 | 48/50 | 1.00 |
+| object_butter | 43/50 | 42/50 | 1.00 |
+| long_stove_moka | 44/50 | 46/50 | 0.50 |
+| long_soup_cheese | 27/50 | 26/50 | 1.00 |
+| **Total** | **342/400** | **348/400** | **0.38** |
 
 **Challenges.** Both bugs were silent: no crash, no warning, only wrong numbers.
 1. **Image patches in the wrong place.** The vision encoder computes each image patch's position with a
