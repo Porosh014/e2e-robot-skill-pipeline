@@ -328,6 +328,12 @@ python scripts/eval/compare_runs.py                     # PyTorch vs TensorRT, l
 2. **Mixed-precision SmolVLA.** Put the vision encoder (54% of the compute) in INT8 first, then the
    action expert. The language normalisation layers stay FP32. As for ACT, a plan is kept only if
    closed-loop success holds.
+3. **Docker images for this repo.** Two images, so neither setup has to be repeated by hand:
+   - **Training and evaluation** (desktop GPU): CUDA, the pinned packages, LIBERO and headless
+     rendering, for training, closed-loop evaluation and the ONNX export.
+   - **Jetson Orin Nano deployment**: built on NVIDIA's Jetson base image, with only what runs the
+     policy: TensorRT, the pre- and post-processing and the engine builder. No training code and no
+     simulator.
 
 ---
 
