@@ -19,7 +19,7 @@
     "grad_clip_norm": 10.0,
     "log_every": 100,
     "save_every": 10000,
-    "_out_dir": "null = outputs/train_libero/act_<tasks>_<n>demos_seed<seed>",
+    "_out_dir": "null = outputs/train_libero/act_<task>_<n>demos_chunk<chunk>_seed<seed>",
     "out_dir": null,
     "device": "cuda"
   },
