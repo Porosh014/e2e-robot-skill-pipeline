@@ -39,12 +39,11 @@ import imageio
 import numpy as np
 import torch
 
-from skill_pipeline.checkpoints import load_policy
+from skill_pipeline.checkpoints import load_policy, run_and_step
 from skill_pipeline.evaluation import sim
 from skill_pipeline.evaluation.metrics import wilson_interval
 from skill_pipeline.evaluation.rollout import run_episode
 from skill_pipeline.tasks import EXPERIMENT_TASKS, get_task
-from skill_pipeline.utils import unique_dir
 
 VIDEO_FPS = 20  # LIBERO's controller runs at 20 steps per second, so videos play in real time
 
@@ -110,8 +109,7 @@ def engine_plan(engine: Path) -> str:
 
 
 def default_out(a) -> Path:
-    run = a.checkpoint.resolve().parents[2].name  # .../<run>/checkpoints/<step>/pretrained_model
-    step = a.checkpoint.resolve().parent.name
+    run, step = run_and_step(a.checkpoint)
     tags = [f"shift{a.object_shift}" if a.object_shift else "", f"noise{a.action_noise}" if a.action_noise else "",
             "randlayout" if a.random_layout else "", f"nas{a.n_action_steps}" if a.n_action_steps else "",
             f"te{a.temporal_ensemble_coeff}" if a.temporal_ensemble_coeff is not None else "",

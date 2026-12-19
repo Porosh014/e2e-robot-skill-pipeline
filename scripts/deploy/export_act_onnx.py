@@ -19,19 +19,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+import numpy as np
+import torch
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-
-from skill_pipeline.checkpoints import load_policy  # noqa: E402
-from skill_pipeline.deploy.export import INPUT_NAMES, OUTPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
-from skill_pipeline.utils import unique_dir  # noqa: E402
+from skill_pipeline.checkpoints import load_policy, run_and_step
+from skill_pipeline.deploy.act import INPUT_NAMES, OUTPUT_NAMES, ACTDeployable, real_inputs
+from skill_pipeline.deploy.validation import action_error
+from skill_pipeline.utils import unique_dir
 
 DEFAULT_CKPT = "outputs/train_libero/act_object_cream_cheese_alldemos_seed0/checkpoints/last/pretrained_model"
 
@@ -45,17 +43,10 @@ def parse_args():
     return p.parse_args()
 
 
-def diff(a: np.ndarray, b: np.ndarray, n_exec: int = 10) -> dict:
-    d = np.abs(a - b)
-    return dict(max_abs=float(d.max()), mean_abs=float(d.mean()),
-                first10_mean_abs=float(d[:, :n_exec].mean()),       # the actions actually executed
-                gripper_sign_flips=int((np.sign(a[..., -1]) != np.sign(b[..., -1])).sum()))
-
-
 def main():
     a = parse_args()
     ckpt = a.checkpoint.resolve()
-    run, step = ckpt.parents[2].name, ckpt.parent.name
+    run, step = run_and_step(ckpt)
     out = unique_dir(a.out or Path("outputs/deploy") / f"{run}_{step}")
     out.mkdir(parents=True)
     onnx_path = out / "act_fp32.onnx"
@@ -115,10 +106,10 @@ def main():
             ox.append(sess.run(OUTPUT_NAMES, feeds)[0])
             times.append(time.perf_counter() - t0)
     pt, ox = np.concatenate(pt), np.concatenate(ox)
-    parity = diff(pt, ox)
-    ok = parity["max_abs"] < 1e-3 and parity["gripper_sign_flips"] == 0
+    parity = action_error(pt, ox)
+    ok = parity["max_abs"] < 1e-3 and parity["gripper_flips_all"] == 0     # any flip, executed or not
     print(f"[5] onnxruntime vs PyTorch on {len(frames)} frames: max |diff| {parity['max_abs']:.2e}, "
-          f"mean {parity['mean_abs']:.2e}, gripper flips {parity['gripper_sign_flips']}  ->  "
+          f"mean {parity['mean_abs']:.2e}, gripper flips {parity['gripper_flips_all']}  ->  "
           f"{'PASS' if ok else 'FAIL'}")
     print(f"    (onnxruntime CPU: {1000 * np.median(times):.0f} ms per prediction; not a deployment number)")
 

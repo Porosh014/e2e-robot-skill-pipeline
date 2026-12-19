@@ -22,14 +22,11 @@ The command-line flags only override the few values that change between runs of 
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
-
-from skill_pipeline.tasks import EXPERIMENT_TASKS  # noqa: E402
-from skill_pipeline.train.loop import train  # noqa: E402
-from skill_pipeline.train.config import load_config  # noqa: E402
+from skill_pipeline.tasks import EXPERIMENT_TASKS
+from skill_pipeline.train.loop import train
+from skill_pipeline.train.config import load_config
 
 
 def list_tasks() -> None:

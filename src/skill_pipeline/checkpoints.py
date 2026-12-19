@@ -2,6 +2,7 @@
 
     save_checkpoint(out, step, ...)   write policy + pre/post-processors in lerobot-train's folder layout
     load_policy(checkpoint, device)   checkpoint folder -> policy + the pre/post-processing it was trained with
+    run_dir / run_and_step / run_demos   where a checkpoint belongs: its run folder, names, training demos
 
 Folder layout (the same as lerobot-train, so ACTPolicy.from_pretrained(...) loads it too):
 
@@ -11,6 +12,7 @@ Folder layout (the same as lerobot-train, so ACTPolicy.from_pretrained(...) load
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from lerobot.configs.policies import PreTrainedConfig
@@ -39,6 +41,23 @@ def save_checkpoint(out: Path, step: int, policy, preprocessor, postprocessor) -
     last.unlink(missing_ok=True)
     last.symlink_to(f"{step:06d}", target_is_directory=True)
     return path
+
+
+def run_dir(checkpoint: Path) -> Path:
+    """The run folder a checkpoint belongs to: <run>/checkpoints/<step>/pretrained_model -> <run>."""
+    return Path(checkpoint).resolve().parents[2]
+
+
+def run_and_step(checkpoint: Path) -> tuple[str, str]:
+    """The run's folder name and the checkpoint's step, e.g. ("act_object_butter_alldemos_seed0", "030000").
+    Output folders of evaluation and deployment are named after these two."""
+    checkpoint = Path(checkpoint).resolve()
+    return checkpoint.parents[2].name, checkpoint.parent.name
+
+
+def run_demos(checkpoint: Path) -> list[int]:
+    """The demo (episode) ids the checkpoint's run was trained on, as saved in <run>/run.json."""
+    return json.loads((run_dir(checkpoint) / "run.json").read_text())["episodes"]
 
 
 def load_policy(checkpoint: Path, device: str, n_action_steps: int | None = None,

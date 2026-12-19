@@ -36,20 +36,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import time
 from collections import defaultdict
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+import numpy as np
+import torch
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-
-from skill_pipeline.checkpoints import load_policy  # noqa: E402
-from skill_pipeline.deploy.profiling import Clock, SectionTimer, weight_summary  # noqa: E402
-from skill_pipeline.utils import unique_dir  # noqa: E402
+from skill_pipeline.checkpoints import load_policy, run_and_step
+from skill_pipeline.config_io import check_keys, without_comments
+from skill_pipeline.deploy.profiling import Clock, SectionTimer, weight_summary
+from skill_pipeline.utils import unique_dir
 
 # The keys each part of the config must have (comments starting with '_' are ignored).
 CONFIG_KEYS = ["checkpoint", "device", "inputs", "timing", "sections", "out"]
@@ -59,19 +57,6 @@ SECTION_KEYS = ["name", "call", "when", "within", "params"]
 
 
 # ============================================================================ config
-def without_comments(d: dict) -> dict:
-    """The dict without its '_comment' keys."""
-    return {k: v for k, v in d.items() if not k.startswith("_")}
-
-
-def check_keys(where: str, given: dict, expected: list[str]) -> None:
-    """Stop with a clear message if a key is missing or unknown (a typo would otherwise be ignored)."""
-    missing = set(expected) - set(given)
-    unknown = set(given) - set(expected)
-    if missing or unknown:
-        raise ValueError(f"{where}: missing keys {sorted(missing)}, unknown keys {sorted(unknown)}")
-
-
 def load_config(path: Path, batch_size: int | None) -> dict:
     """Read the config file, check every key, and apply --batch-size if given."""
     cfg = without_comments(json.loads(path.read_text()))
@@ -104,24 +89,11 @@ def load_frames(checkpoint: Path, chunk_size: int, n_frames: int, n_demos: int, 
     Returns (frames, demo ids). Each frame holds both camera images, the state and the instruction,
     with a batch dimension of 1, not yet pre-processed.
     """
-    from skill_pipeline.data.torch_dataset import make_dataset
+    from skill_pipeline.checkpoints import run_demos
+    from skill_pipeline.data.torch_dataset import sample_frames, spread_evenly
 
-    run_dir = checkpoint.resolve().parents[2]                # .../<run>/checkpoints/<step>/pretrained_model
-    run_demos = json.loads((run_dir / "run.json").read_text())["episodes"]
-    n_demos = min(n_demos, len(run_demos))
-    positions = np.linspace(0, len(run_demos) - 1, n_demos).astype(int)
-    demos = sorted({run_demos[i] for i in positions})
-
-    dataset = make_dataset(demos, chunk_size, fps=10)
-    rng = np.random.default_rng(seed)
-    picked = rng.choice(len(dataset), size=min(n_frames, len(dataset)), replace=False)
-
-    frames = []
-    for i in sorted(picked.tolist()):
-        sample = dataset[i]
-        frame = {k: v.unsqueeze(0) for k, v in sample.items() if k.startswith("observation.")}
-        frame["task"] = [sample["task"]]                     # the instruction (ACT ignores it)
-        frames.append(frame)
+    demos = spread_evenly(run_demos(checkpoint), n_demos)
+    frames = sample_frames(demos, chunk_size, n_frames, seed)
     return frames, demos
 
 
@@ -248,7 +220,7 @@ def save(result: dict, cfg: dict, config_path: Path, checkpoint: Path) -> Path:
     if cfg["out"]:
         out = Path(cfg["out"])
     else:
-        run, step = checkpoint.resolve().parents[2].name, checkpoint.resolve().parent.name
+        run, step = run_and_step(checkpoint)
         out = Path("outputs/deploy/profile") / f"{run}_{step}_bs{cfg['timing']['batch_size']}"
     out = unique_dir(out)
     out.mkdir(parents=True)

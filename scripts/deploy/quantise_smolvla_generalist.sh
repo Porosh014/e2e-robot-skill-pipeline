@@ -8,7 +8,7 @@
 #   PLAN=fp16 M=10 bash scripts/deploy/quantise_smolvla_generalist.sh           # settings, see below
 #
 # Settings: CHECKPOINT (default: the final 60k checkpoint), PLAN (precision plan evaluated closed loop,
-# default fp16; see skill_pipeline.deploy.smolvla_precision.PLANS), M (episodes per task, default 50).
+# default fp16; see skill_pipeline.deploy.smolvla.PLANS), M (episodes per task, default 50).
 #
 # Writes:
 #   outputs/deploy/<run>_<step>/                   prefix.onnx, expert.onnx, export.json, <plan>/, quantise_results.json

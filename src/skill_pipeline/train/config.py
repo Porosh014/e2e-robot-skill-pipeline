@@ -24,6 +24,8 @@ from lerobot.configs.policies import PreTrainedConfig
 from lerobot.configs.types import NormalizationMode
 from lerobot.policies.act.configuration_act import ACTConfig
 
+from skill_pipeline.config_io import check_keys, without_comments
+
 
 @dataclass
 class ExperimentSection:
@@ -86,28 +88,18 @@ class RunConfig:
         return Path(f"outputs/train_libero/{self.policy_type}_{name}_{n}demos_chunk{chunk}_seed{self.experiment.seed}")
 
 
-def _strip_comments(d: dict) -> dict:
-    return {k: v for k, v in d.items() if not k.startswith("_")}
-
-
-def _check_keys(section: str, given: dict, expected: list[str]) -> None:
-    missing, unknown = set(expected) - set(given), set(given) - set(expected)
-    if missing or unknown:
-        raise ValueError(f"config section '{section}': missing keys {sorted(missing)}, unknown keys {sorted(unknown)}")
-
-
 def load_config(path: Path, overrides: dict | None = None) -> RunConfig:
     """Read the JSON file, apply command-line overrides like {"train.steps": 300}, check every key."""
     raw = json.loads(Path(path).read_text())
     for dotted, value in (overrides or {}).items():
         section, key = dotted.split(".")
         raw[section][key] = value
-    exp, trn, pol = (_strip_comments(raw[s]) for s in ("experiment", "train", "policy"))
-    _check_keys("experiment", exp, [f.name for f in fields(ExperimentSection)])
-    _check_keys("train", trn, [f.name for f in fields(TrainSection)])
+    exp, trn, pol = (without_comments(raw[s]) for s in ("experiment", "train", "policy"))
+    check_keys("config section 'experiment'", exp, [f.name for f in fields(ExperimentSection)])
+    check_keys("config section 'train'", trn, [f.name for f in fields(TrainSection)])
     if pol.get("type") not in POLICY_KEYS:
         raise ValueError(f"config section 'policy': 'type' must be one of {sorted(POLICY_KEYS)}, got {pol.get('type')!r}")
-    _check_keys("policy", pol, ["type", *POLICY_KEYS[pol["type"]]])
+    check_keys("config section 'policy'", pol, ["type", *POLICY_KEYS[pol["type"]]])
     if pol["type"] == "smolvla" and len(exp["tasks"]) < 2:
         raise ValueError("SmolVLA is trained as a generalist on several tasks (the per-task specialists are ACT); "
                          f"got experiment.tasks = {exp['tasks']}")

@@ -3,7 +3,7 @@
     python scripts/deploy/quantise_act.py \
         --export-dir outputs/deploy/act_object_cream_cheese_alldemos_seed0_030000
 
-Precision plans (skill_pipeline.deploy.precision.PLANS; the groups are G1..G10 from docs/act_quantisation.html):
+Precision plans (skill_pipeline.deploy.act.PLANS; the groups G1..G10 are in deploy.act.GROUPS):
     fp16           everything FP16, the baseline every INT8 plan is compared against
     int8_planned   INT8 on the groups we expected to be safe (G1 stem+layer1, G3 layer3, G6 encoder
                    attention, G7 encoder FFN, G8 decoder cross-attention); everything else FP16.
@@ -16,7 +16,7 @@ Steps for every plan:
                          int8: calibrate on real frames, insert Q/DQ on the plan's layers, rest FP16
                                (modelopt PTQ, explicit quantisation)
                          in every plan the decoder cross-attention stays FP32 when it is not INT8:
-                         TensorRT 11.5's fused FP16 kernel computes it wrongly (deploy.precision.FP32_SCOPES)
+                         TensorRT 11.5's fused FP16 kernel computes it wrongly (deploy.act.FP32_SCOPES)
     2. TensorRT engine   built from that ONNX file (TensorRT 11: precision comes from the file)
     3. actions           vs PyTorch FP32 on held-out frames: errors, gripper sign flips
     4. latency           median and 99th percentile on this GPU (desktop numbers, not Jetson)
@@ -29,23 +29,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+import numpy as np
+import onnx
+import torch
 
-import numpy as np  # noqa: E402
-import onnx  # noqa: E402
-import torch  # noqa: E402
-
-from skill_pipeline.checkpoints import load_policy  # noqa: E402
-from skill_pipeline.deploy.export import INPUT_NAMES, ACTDeployable, real_inputs  # noqa: E402
-from skill_pipeline.deploy.precision import FP32_SCOPES, GROUPS, PLANS, fp32_nodes, int8_nodes, node_groups  # noqa: E402
-from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine  # noqa: E402
-
-N_EXEC = 10  # actions actually executed per prediction with n_action_steps 10
+from skill_pipeline.checkpoints import load_policy
+from skill_pipeline.deploy.act import (
+    FP32_SCOPES, GROUPS, INPUT_NAMES, PLANS, ACTDeployable, fp32_nodes, int8_nodes, node_groups, real_inputs)
+from skill_pipeline.deploy.onnx_variants import to_fp16
+from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine
+from skill_pipeline.deploy.validation import action_error, latency_ms
 
 
 def parse_args():
@@ -61,14 +58,6 @@ def parse_args():
 
 
 # ----------------------------------------------------------------------------- ONNX variants
-def to_fp16(src: Path, out: Path, keep_fp32: list[str]) -> None:
-    """All float tensors to FP16, except the nodes in keep_fp32 (see deploy.precision.FP32_SCOPES). I/O stays FP32."""
-    from modelopt.onnx.autocast import convert_to_f16
-
-    model = convert_to_f16(onnx.load(str(src)), keep_io_types=True, nodes_to_exclude=[f"^{n}$" for n in keep_fp32])
-    onnx.save(model, str(out))
-
-
 def make_int8(fp32_onnx: Path, out: Path, nodes: list[str], keep_fp32: list[str], calib: dict[str, np.ndarray],
               method: str) -> None:
     """Calibrate + insert INT8 Q/DQ markers on `nodes` (graph stays FP32), then the same FP16 conversion as
@@ -101,30 +90,6 @@ def qdq_summary(onnx_path: Path, groups: dict[str, str]) -> dict:
 
     per_group = Counter(groups[n.name] for n in m.graph.node if n.name in groups and any(map(from_dq, n.input)))
     return dict(sorted(per_group.items(), key=lambda kv: int(kv[0][1:]) if kv[0][1:].isdigit() else 99))
-
-
-# ----------------------------------------------------------------------------- measurements
-def compare(ref: np.ndarray, got: np.ndarray) -> dict:
-    d = np.abs(ref - got)
-    return dict(max_abs=float(d.max()), mean_abs=float(d.mean()), exec_mean_abs=float(d[:, :N_EXEC].mean()),
-                exec_p99_abs=float(np.quantile(d[:, :N_EXEC], 0.99)),
-                gripper_flips_exec=int((np.sign(ref[:, :N_EXEC, -1]) != np.sign(got[:, :N_EXEC, -1])).sum()),
-                exec_actions=int(ref[:, :N_EXEC].shape[0] * N_EXEC))
-
-
-def latency_ms(fn, iters: int) -> dict:
-    for _ in range(30):            # warm-up: the first calls are slow (lazy initialisation, clocks ramping up)
-        fn()
-    torch.cuda.synchronize()
-    times = []
-    for _ in range(iters):
-        s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-        s.record()
-        fn()
-        e.record()
-        e.synchronize()
-        times.append(s.elapsed_time(e))
-    return dict(median=round(float(np.median(times)), 3), p99=round(float(np.quantile(times, 0.99)), 3))
 
 
 def main():
@@ -184,7 +149,7 @@ def main():
         with torch.inference_mode():
             got = np.concatenate([runner(**f)["actions"].float().cpu().numpy() for f in gpu_eval])
             lat = latency_ms(lambda: runner(**f0), a.latency_iters)
-        err = compare(ref, got)
+        err = action_error(ref, got)
         results[plan] = dict(int8_groups=int8_groups, int8_layers_per_group=qdq, onnx_prep_s=round(prep_s, 1),
                              **info, io_types=runner.io_types(), vs_fp32=err, latency_ms=lat)
         print(f"    vs FP32: executed-action error mean {err['exec_mean_abs']:.4f} (p99 {err['exec_p99_abs']:.4f}), "
