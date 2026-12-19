@@ -26,7 +26,7 @@ Both see exactly the same demonstrations and are judged the same way: success in
 |---|---|---|
 | Success, 8 tasks × 50 episodes | **371/400 (93%)** | 342/400 (86%) |
 | Training | 8 × ~27 min | ~14 h |
-| One prediction on TensorRT (RTX 5060 Ti) | 0.6 ms (INT8) | 20.7 ms (FP16) |
+| One prediction on TensorRT (RTX 5060 Ti) | 0.6 ms (INT8) | 20.6 ms (FP16) |
 
 **2. What does it take to deploy these models on a small GPU?** Both were exported to ONNX and compiled
 with TensorRT at lower precision: FP16 (16-bit floats) and INT8 (8-bit integers). Every engine was then
@@ -272,7 +272,7 @@ python scripts/eval/evaluate_libero.py --task object_butter --checkpoint $CKPT -
 python scripts/deploy/profile_torch_network.py --config configs/deploy/profile_smolvla.json --batch-size 32
 ```
 
-- **Batch 1:** one prediction takes about 145 ms and launches about 56,000 small GPU operations, one
+- **Batch 1:** one prediction takes about 145 ms with the profiler attached (122.7 ms without it) and launches about 56,000 small GPU operations, one
   at a time. Speed is set by the number of operations, not by arithmetic. A TensorRT engine fuses them
   into far fewer, larger ones.
 - **Batch 32:** here the arithmetic itself shows up. The vision encoder does 54% of it, the action
@@ -286,7 +286,7 @@ The loop itself stays in Python. Both networks currently run in FP16.
 
 | | PyTorch bf16 (as trained) | TensorRT FP16 |
 |---|---|---|
-| One prediction | 123.8 ms | 20.7 ms (6×) |
+| One prediction | 122.7 ms | 20.6 ms (6×) |
 | Executed-action error vs FP32 | 0.0053 | 0.0034 |
 | Closed loop, 8 tasks | 342/400 | 348/400 (no significant difference, p = 0.38) |
 
@@ -334,6 +334,19 @@ python scripts/eval/compare_runs.py                     # PyTorch vs TensorRT, l
    - **Jetson Orin Nano deployment**: built on NVIDIA's Jetson base image, with only what runs the
      policy: TensorRT, the pre- and post-processing and the engine builder. No training code and no
      simulator.
+4. **Why quantised models sometimes do better.** On some tasks the TensorRT model solved more episodes
+   than the original: ACT 371 → 373 (butter, moka, soup + cheese), SmolVLA 342 → 348 (mostly the two
+   spatial tasks). No single gain is statistically significant (lowest p = 0.22), so the first
+   question is whether this is noise or a real effect:
+   - Repeat PyTorch and TensorRT runs with more starting conditions per layout, to see whether the
+     gains hold up.
+   - Compare the episodes that flipped, layout by layout: grasp attempts, failure stage, trajectory.
+   - Add random noise of the same size as the quantisation error to the PyTorch actions. If that gives
+     the same gains, the cause is small perturbations in general, not reduced precision.
+5. **Writing tests.** Today there is one test file (`tests/test_tasks.py`), and pytest is not yet in
+   the environment. Add pytest, then cover the parts that fail silently: config loading, demo and
+   frame selection, the action-error and statistics functions, and ONNX-vs-PyTorch parity on a few
+   frames. Run them on every pull request.
 
 ---
 
