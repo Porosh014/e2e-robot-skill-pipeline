@@ -5,7 +5,7 @@
 
 The export (scripts/deploy/export_smolvla_onnx.py) gives two FP32 networks: prefix.onnx (vision encoder +
 VLM language layers, run once per prediction) and expert.onnx (action expert, run 10 times). A precision
-plan says which precision each of the two gets (skill_pipeline.deploy.smolvla_precision.PLANS):
+plan says which precision each of the two gets (skill_pipeline.deploy.smolvla.PLANS):
     fp16    both networks FP16 (inputs and outputs stay FP32), except FP32_SCOPES: the RMSNorm of the
             VLM language layers stays FP32, because the image tokens overflow FP16 there
 
@@ -28,26 +28,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+import onnx
+import torch
 
-import numpy as np  # noqa: E402
-import onnx  # noqa: E402
-import torch  # noqa: E402
-
-from skill_pipeline.checkpoints import load_policy  # noqa: E402
-from skill_pipeline.deploy.smolvla_export import (  # noqa: E402
-    EXPERT_INPUTS, EXPERT_OUTPUTS, PREFIX_INPUTS, PREFIX_OUTPUTS, SmolVLAExpertStep, SmolVLAPrefix, as_named,
-    pin_vision_position_ids, real_inputs, sample_actions)
-from skill_pipeline.deploy.smolvla_precision import FP32_SCOPES, PLANS, fp32_nodes  # noqa: E402
-from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine  # noqa: E402
+from skill_pipeline.checkpoints import load_policy
+from skill_pipeline.deploy.onnx_variants import to_fp16
+from skill_pipeline.deploy.smolvla import (
+    EXPERT_INPUTS, EXPERT_OUTPUTS, FP32_SCOPES, PLANS, PREFIX_INPUTS, PREFIX_OUTPUTS, SmolVLAExpertStep,
+    SmolVLAPrefix, as_named, fp32_nodes, pin_vision_position_ids, predict_chunks, real_inputs, sample_actions)
+from skill_pipeline.deploy.trt_engine import TRTRunner, build_engine
+from skill_pipeline.deploy.validation import action_error, latency_ms
 
 NETWORKS = ["prefix", "expert"]
-N_EXEC = 10     # actions executed per prediction (n_action_steps)
-N_ACTION = 7    # real action numbers; the network pads to 32
+LATENCY_WARMUP = 5   # warm-up calls before timing; a SmolVLA call is slow, so fewer than ACT's 30
 
 
 def parse_args():
@@ -59,64 +55,16 @@ def parse_args():
     return p.parse_args()
 
 
-# ============================================================================ ONNX variants
-def to_fp16(src: Path, out: Path, keep_fp32: list[str]) -> None:
-    """All float tensors of one network to FP16, except the nodes in keep_fp32.
-
-    Inputs and outputs stay FP32: the cache passes between the two engines in FP32, so each network's
-    precision can be chosen on its own.
-    """
-    from modelopt.onnx.autocast import convert_to_f16
-
-    exclude = [f"^{name}$" for name in keep_fp32] or None    # exact names (modelopt uses re.match)
-    model = convert_to_f16(onnx.load(str(src)), keep_io_types=True, nodes_to_exclude=exclude)
-    onnx.save(model, str(out), save_as_external_data=True, location=out.name + ".data")
-
-
 # ============================================================================ measurements
-def predict_all(prefix, expert_step, frames, noises, num_steps: int) -> torch.Tensor:
-    """Action chunks (frames, chunk, 7) for every frame, each from its own fixed starting noise."""
-    chunks = []
-    for frame, noise in zip(frames, noises):
-        chunk = sample_actions(prefix, expert_step, frame, noise.clone(), num_steps)
-        chunks.append(chunk[0, :, :N_ACTION].float().cpu())
-    return torch.stack(chunks)
-
-
-def compare(ref: torch.Tensor, got: torch.Tensor) -> dict:
-    """Distance between two sets of action chunks, overall and on the executed actions."""
-    d = (ref - got).abs()
-    executed = d[:, :N_EXEC]
-    flips = torch.sign(ref[:, :N_EXEC, -1]) != torch.sign(got[:, :N_EXEC, -1])
-    return dict(mean_abs=float(d.mean()), max_abs=float(d.max()), exec_mean_abs=float(executed.mean()),
-                exec_p99_abs=float(torch.quantile(executed.flatten(), 0.99)),
-                gripper_flips_exec=int(flips.sum()), exec_actions=int(flips.numel()))
-
-
-def latency_ms(fn, iters: int) -> dict:
-    """Median and 99th-percentile time of fn() on the GPU, after a warm-up."""
-    for _ in range(5):             # the first calls are slow (lazy initialisation, clocks ramping up)
-        fn()
-    torch.cuda.synchronize()
-    times = []
-    for _ in range(iters):
-        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-        start.record()
-        fn()
-        end.record()
-        end.synchronize()
-        times.append(start.elapsed_time(end))
-    return dict(median=round(float(np.median(times)), 3), p99=round(float(np.quantile(times, 0.99)), 3))
-
-
 def network_latencies(prefix, expert_step, frame, noise, num_steps: int, iters: int) -> dict:
     """Latency of the prefix network, of one expert step, and of a whole prediction."""
     cache = prefix(**frame)
     step_inputs = dict(x_t=noise, timestep=torch.ones(1, device=noise.device), **cache)
     return {
-        "prefix": latency_ms(lambda: prefix(**frame), iters),
-        "expert_step": latency_ms(lambda: expert_step(**step_inputs), iters * num_steps),
-        "prediction": latency_ms(lambda: sample_actions(prefix, expert_step, frame, noise, num_steps), iters),
+        "prefix": latency_ms(lambda: prefix(**frame), iters, LATENCY_WARMUP),
+        "expert_step": latency_ms(lambda: expert_step(**step_inputs), iters * num_steps, LATENCY_WARMUP),
+        "prediction": latency_ms(lambda: sample_actions(prefix, expert_step, frame, noise, num_steps), iters,
+                                 LATENCY_WARMUP),
     }
 
 
@@ -139,13 +87,13 @@ def pytorch_references(ckpt: Path, frames, noises, other_noises, iters: int) -> 
     actions, results = {}, {}
     with torch.inference_mode():
         prefix, expert_step = pytorch_networks(model)
-        actions["pytorch_bf16"] = predict_all(prefix, expert_step, frames, noises, num_steps)
+        actions["pytorch_bf16"] = predict_chunks(prefix, expert_step, frames, noises, num_steps)
         results["pytorch_bf16"] = dict(latency_ms=network_latencies(prefix, expert_step, frames[0], noises[0],
                                                                     num_steps, iters))
         model.float()
         prefix, expert_step = pytorch_networks(model)
-        actions["pytorch_fp32"] = predict_all(prefix, expert_step, frames, noises, num_steps)
-        actions["other_noise"] = predict_all(prefix, expert_step, frames, other_noises, num_steps)
+        actions["pytorch_fp32"] = predict_chunks(prefix, expert_step, frames, noises, num_steps)
+        actions["other_noise"] = predict_chunks(prefix, expert_step, frames, other_noises, num_steps)
     del policy, model
     torch.cuda.empty_cache()
     return actions, results, num_steps
@@ -168,8 +116,8 @@ def main():
     # references
     actions, results, num_steps = pytorch_references(ckpt, frames, noises, other_noises, a.latency_iters)
     fp32 = actions["pytorch_fp32"]
-    results["pytorch_bf16"]["vs_fp32"] = compare(fp32, actions["pytorch_bf16"])
-    results["other_noise"] = dict(vs_fp32=compare(fp32, actions["other_noise"]),
+    results["pytorch_bf16"]["vs_fp32"] = action_error(fp32, actions["pytorch_bf16"])
+    results["other_noise"] = dict(vs_fp32=action_error(fp32, actions["other_noise"]),
                                   note="FP32 with a different starting noise: the spread from sampling alone")
     lat = results["pytorch_bf16"]["latency_ms"]
     print(f"PyTorch bf16 (as evaluated): prediction {lat['prediction']['median']:.1f} ms median "
@@ -188,7 +136,7 @@ def main():
             keep_fp32 = fp32_nodes(onnx.load(str(src), load_external_data=False), net)
             t0 = time.perf_counter()
             if PLANS[plan][net] == "fp16":
-                to_fp16(src, variant, keep_fp32)
+                to_fp16(src, variant, keep_fp32, external_data=True)   # SmolVLA's weights exceed 2 GB
             else:
                 raise ValueError(f"unknown precision {PLANS[plan][net]!r} for {net}")
             prep_s = round(time.perf_counter() - t0, 1)
@@ -200,10 +148,10 @@ def main():
         # 3 + 4. actions and latency
         prefix, expert_step = TRTRunner(plan_dir / "prefix.engine"), TRTRunner(plan_dir / "expert.engine")
         with torch.inference_mode():
-            got = predict_all(prefix, expert_step, frames, noises, num_steps)
+            got = predict_chunks(prefix, expert_step, frames, noises, num_steps)
             plan_lat = network_latencies(prefix, expert_step, frames[0], noises[0], num_steps, a.latency_iters)
-        results[plan] = dict(networks=builds, vs_fp32=compare(fp32, got),
-                             vs_bf16=compare(actions["pytorch_bf16"], got), latency_ms=plan_lat)
+        results[plan] = dict(networks=builds, vs_fp32=action_error(fp32, got),
+                             vs_bf16=action_error(actions["pytorch_bf16"], got), latency_ms=plan_lat)
         e = results[plan]["vs_fp32"]
         print(f"    vs FP32: executed-action error {e['exec_mean_abs']:.4f} (p99 {e['exec_p99_abs']:.4f}), "
               f"gripper flips {e['gripper_flips_exec']}/{e['exec_actions']}")

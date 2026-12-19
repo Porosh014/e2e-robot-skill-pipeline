@@ -20,10 +20,7 @@ ENGINE=${ENGINE:-}
 ENGINE_ARGS=()
 [ -n "$ENGINE" ] && ENGINE_ARGS=(--engine "$ENGINE")
 TASKS=("$@")
-if [ ${#TASKS[@]} -eq 0 ]; then
-  TASKS=(goal_bowl_stove goal_bowl_plate spatial_between spatial_next_ramekin
-         object_cream_cheese object_butter long_stove_moka long_soup_cheese)
-fi
+[ ${#TASKS[@]} -eq 0 ] && mapfile -t TASKS < <(python -m skill_pipeline.tasks)   # all 8, from tasks.py
 [ -d "$CHECKPOINT" ] || { echo "no checkpoint at $CHECKPOINT"; exit 1; }
 
 summaries=()

@@ -97,7 +97,7 @@ class TRTSmolVLAModel(nn.Module):
 
     SmolVLA's policy calls only model.sample_actions at inference, so that is the only method needed.
     Inside: the prefix engine once, then the expert engine num_steps times in the same Python loop as
-    LeRobot (skill_pipeline.deploy.smolvla_export.sample_actions). The starting noise is drawn exactly
+    LeRobot (skill_pipeline.deploy.smolvla.sample_actions). The starting noise is drawn exactly
     like VLAFlowMatching.sample_noise, so a seeded episode starts from the same noise as in PyTorch.
     """
 
@@ -108,7 +108,7 @@ class TRTSmolVLAModel(nn.Module):
         self.config = config
 
     def sample_actions(self, images, img_masks, lang_tokens, lang_masks, state, noise=None, **kwargs):
-        from skill_pipeline.deploy.smolvla_export import sample_actions
+        from skill_pipeline.deploy.smolvla import sample_actions
 
         if noise is None:
             shape = (state.shape[0], self.config.chunk_size, self.config.max_action_dim)

@@ -1,5 +1,10 @@
-"""Which layers of the exported ACT run in INT8, FP16 or FP32: layer groups and precision plans.
+"""Everything ACT-specific about deployment: the network that goes into ONNX / TensorRT, and its precision.
 
+Export
+    ACTDeployable(policy)          the network only: normalised images + state in, normalised actions out
+    real_inputs(checkpoint, n)     n real frames from the checkpoint's own demos, normalised like at run time
+
+Precision (which layers run in INT8, FP16 or FP32)
     GROUPS                 the ten layer groups G1..G10 (see docs/act_quantisation.html, Part 3)
     PLANS                  which groups are INT8 in each plan; everything else runs in FP16
     FP32_SCOPES            modules kept in FP32 in every plan (a TensorRT kernel bug, see below)
@@ -7,14 +12,81 @@
     int8_nodes(model, gs)  the nodes a plan quantises: weight layers of those groups, no attention products
     fp32_nodes(model)      names of the nodes that must stay FP32
 
-Each ONNX node remembers which PyTorch module it came from ("pkg.torch.onnx.name_scopes"), so every
-Conv / MatMul / Gemm can be put in a group.
+What is inside the deployable network and what stays outside (see docs/act_quantisation.html):
+
+    outside, before   simulator obs -> 8-d state, flipped images         (evaluation.sim.to_policy_input)
+                      (x - mean) / std with the dataset statistics      (LeRobot preprocessor)
+    INSIDE            ResNet18 x2 cameras -> tokens -> encoder x4 -> decoder x1 -> action head
+    outside, after    action * std + mean                               (LeRobot postprocessor)
+                      queue of 50 actions, execute n_action_steps        (our own loop)
+
+The VAE encoder is not called: at run time ACT feeds a latent of zeros, so the export never contains it.
+Each ONNX node remembers which PyTorch module it came from, so every layer can be put in a group.
 """
 
 from __future__ import annotations
 
-import ast
+from pathlib import Path
 
+import torch
+from torch import nn
+
+from skill_pipeline.deploy.onnx_variants import node_scopes
+
+# ============================================================================ export
+INPUT_NAMES = ["scene_image", "wrist_image", "state"]
+OUTPUT_NAMES = ["actions"]
+
+
+class ACTDeployable(nn.Module):
+    """ACT's network with plain tensors in and out, the form ONNX export needs.
+
+    forward(scene_image (1,3,256,256), wrist_image (1,3,256,256), state (1,8)) -> actions (1,chunk,7)
+
+    All inputs and outputs are NORMALISED (as the LeRobot pre/post-processors produce and expect).
+    This calls the exact same ACT forward pass LeRobot uses at inference (policy.predict_action_chunk),
+    only with the dict-of-lists input replaced by three tensors.
+    """
+
+    def __init__(self, policy):
+        super().__init__()
+        self.act = policy.model.eval()          # the ACT nn.Module (VAE unused in eval mode)
+        self.image_keys = list(policy.config.image_features)  # [scene, wrist] order the model was trained on
+        assert len(self.image_keys) == 2, f"expected 2 cameras, got {self.image_keys}"
+
+    def forward(self, scene_image: torch.Tensor, wrist_image: torch.Tensor, state: torch.Tensor) -> torch.Tensor:
+        batch = {"observation.state": state, "observation.images": [scene_image, wrist_image]}
+        actions, _ = self.act(batch)
+        return actions
+
+
+def real_inputs(checkpoint: Path, n: int, device: str = "cpu", seed: int = 0,
+                demos: slice = slice(0, 4)) -> list[dict[str, torch.Tensor]]:
+    """n real frames from the demos this checkpoint was trained on, after the checkpoint's preprocessor.
+
+    demos picks which of the run's demos to sample from (default: the first 4, used for parity checks;
+    calibration uses the others, so the two sets never share a demo). Frames are spread over the chosen
+    demos so they cover reaching, grasping and placing.
+    Returned as dicts with the ONNX input names, each tensor with a batch dimension of 1.
+    """
+    from skill_pipeline.checkpoints import load_policy, run_demos
+    from skill_pipeline.data.torch_dataset import sample_frames
+
+    episodes = run_demos(checkpoint)[demos]
+    policy, preprocessor, _ = load_policy(checkpoint, device)
+    scene_key, wrist_key = list(policy.config.image_features)
+
+    frames = []
+    for raw in sample_frames(episodes, policy.config.chunk_size, n, seed):
+        raw.pop("task")                                      # ACT has no instruction input
+        batch = preprocessor(raw)
+        frames.append({"scene_image": batch[scene_key].float(),
+                       "wrist_image": batch[wrist_key].float(),
+                       "state": batch["observation.state"].float()})
+    return frames
+
+
+# ============================================================================ precision
 GROUPS = {
     "G1": "stem + layer1",
     "G2": "layer2",
@@ -46,15 +118,10 @@ PLANS = {
 FP32_SCOPES = ["act.decoder.layers.0.multihead_attn"]
 
 
-def _scopes(node) -> list[str]:
-    md = {p.key: p.value for p in node.metadata_props}
-    return ast.literal_eval(md.get("pkg.torch.onnx.name_scopes", "[]"))
-
-
 def fp32_nodes(model) -> list[str]:
     """Names of all nodes (any op type) belonging to FP32_SCOPES. Use on the exported FP32 model,
     which still has the module metadata; node names are unchanged by later conversions."""
-    return [n.name for n in model.graph.node if any(s in _scopes(n) for s in FP32_SCOPES)]
+    return [n.name for n in model.graph.node if any(s in node_scopes(n) for s in FP32_SCOPES)]
 
 
 def _group_of(scopes: list[str]) -> str | None:
@@ -78,7 +145,7 @@ def _group_of(scopes: list[str]) -> str | None:
 def is_attention_product(node) -> bool:
     """Q @ K^T and softmax @ V inside an attention block: MatMuls of two activations, no weights.
     ACT's nn.MultiheadAttention computes them with torch.bmm, so their module scope ends in 'bmm'."""
-    scopes = _scopes(node)
+    scopes = node_scopes(node)
     return node.op_type == "MatMul" and bool(scopes) and scopes[-1].split("_")[0] == "bmm"
 
 
@@ -100,8 +167,8 @@ def node_groups(model) -> dict[str, str]:
     for node in model.graph.node:
         if node.op_type not in ("Conv", "MatMul", "Gemm"):
             continue
-        g = _group_of(_scopes(node))
+        g = _group_of(node_scopes(node))
         if g is None:
-            raise ValueError(f"cannot place node {node.name} in a group: {_scopes(node)}")
+            raise ValueError(f"cannot place node {node.name} in a group: {node_scopes(node)}")
         out[node.name] = g
     return out

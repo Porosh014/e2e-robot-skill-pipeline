@@ -23,17 +23,23 @@ One sample (= one moment t of one demo), as the model receives it:
 action_is_pad: near the end of a demo there are fewer than chunk_size future actions left. LeRobot
 fills the missing ones by repeating the last action and marks them True here, so the loss ignores them
 (you saw the same mask in ACT's L1 loss on the cube task).
+
+    training_data(task_keys, n_demos, seed, chunk_size)   a run's demos and dataset
+    make_loader(dataset, batch_size, num_workers, device)  the training DataLoader
+    sample_frames(episodes, chunk_size, n, seed)          a few raw frames, to test exported networks
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+import torch
 from huggingface_hub import snapshot_download
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 from skill_pipeline.data.libero import REPO_ID, REVISION, LiberoData
-from skill_pipeline.tasks import Task
+from skill_pipeline.tasks import Task, get_task
 
 # 50 actions at 10 fps = 5 s of future. Both models use the same chunk so the comparison is fair.
 # (ACT on the cube used 100 at 50 fps = 2 s; LIBERO demos are 9-27 s long, so 100 here would be 10 s,
@@ -70,3 +76,49 @@ def make_dataset(episodes: list[int], chunk_size: int = DEFAULT_CHUNK_SIZE, fps:
         episodes=episodes,
         delta_timestamps={"action": [i / fps for i in range(chunk_size)]},
     )
+
+
+def training_data(task_keys: list[str], n_demos: int | None, seed: int, chunk_size: int):
+    """The demos and dataset of a training run: n_demos of each task (None = all), chunks of chunk_size.
+
+    Returns (data, episodes, dataset): the LiberoData tables, the chosen demo ids (saved in run.json),
+    and the LeRobotDataset over them.
+    """
+    data = LiberoData()
+    tasks = [get_task(k) for k in task_keys]
+    episodes = episodes_for(data, tasks, n_demos, seed)
+    # The dataset's action chunk must match the model's chunk_size: one setting, read from the config.
+    dataset = make_dataset(episodes, chunk_size=chunk_size, fps=data.fps)
+    return data, episodes, dataset
+
+
+def make_loader(dataset: LeRobotDataset, batch_size: int, num_workers: int, device: str) -> torch.utils.data.DataLoader:
+    """The training DataLoader: shuffled, full batches only, workers kept alive between epochs."""
+    return torch.utils.data.DataLoader(
+        dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers,
+        pin_memory=device == "cuda", drop_last=True, persistent_workers=num_workers > 0)
+
+
+def spread_evenly(items: list, k: int) -> list:
+    """k items picked at even spacing from first to last (all of them if k >= len), in order.
+    Used to take a few demos that cover every task of a run, whose demo list is sorted by task."""
+    positions = np.linspace(0, len(items) - 1, min(k, len(items))).astype(int)
+    return sorted({items[i] for i in positions})
+
+
+def sample_frames(episodes: list[int], chunk_size: int, n: int, seed: int) -> list[dict]:
+    """n random frames from these demos, as the simulator would give them (not yet pre-processed).
+
+    Each frame: both camera images, the state and the instruction ("task"), with a batch dimension
+    of 1. The same seed gives the same frames. Used to test exported networks on real inputs.
+    """
+    dataset = make_dataset(episodes, chunk_size, fps=10)
+    rng = np.random.default_rng(seed)
+    picked = rng.choice(len(dataset), size=min(n, len(dataset)), replace=False)
+    frames = []
+    for i in sorted(picked.tolist()):
+        sample = dataset[i]
+        frame = {k: v.unsqueeze(0) for k, v in sample.items() if k.startswith("observation.")}
+        frame["task"] = [sample["task"]]                     # the instruction (ACT ignores it)
+        frames.append(frame)
+    return frames

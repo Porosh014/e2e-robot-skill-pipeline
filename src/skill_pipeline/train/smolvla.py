@@ -29,9 +29,7 @@ from lerobot.configs.types import FeatureType
 from lerobot.policies.factory import make_pre_post_processors
 from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 
-from skill_pipeline.data.libero import LiberoData
-from skill_pipeline.data.torch_dataset import episodes_for, make_dataset
-from skill_pipeline.tasks import get_task
+from skill_pipeline.data.torch_dataset import make_loader, training_data
 from skill_pipeline.train.config import RunConfig, smolvla_config
 
 
@@ -40,10 +38,8 @@ def build(cfg: RunConfig) -> dict:
     torch.manual_seed(cfg.experiment.seed)
     policy_cfg = smolvla_config(cfg)
 
-    data = LiberoData()
-    tasks = [get_task(k) for k in cfg.experiment.tasks]
-    episodes = episodes_for(data, tasks, cfg.experiment.n_demos, cfg.experiment.seed)
-    dataset = make_dataset(episodes, chunk_size=policy_cfg.chunk_size, fps=data.fps)
+    data, episodes, dataset = training_data(cfg.experiment.tasks, cfg.experiment.n_demos, cfg.experiment.seed,
+                                            policy_cfg.chunk_size)
 
     # Our features, under our names: 2 cameras (3x256x256), 8-d state, 7-d action.
     features = dataset_to_policy_features(dataset.meta.features)
@@ -63,8 +59,6 @@ def build(cfg: RunConfig) -> dict:
     scheduler = policy_cfg.get_scheduler_preset().build(optimizer, num_training_steps=cfg.train.steps)
 
     t = cfg.train
-    loader = torch.utils.data.DataLoader(
-        dataset, batch_size=t.batch_size, shuffle=True, num_workers=t.num_workers,
-        pin_memory=t.device == "cuda", drop_last=True, persistent_workers=t.num_workers > 0)
+    loader = make_loader(dataset, t.batch_size, t.num_workers, t.device)
     return dict(data=data, episodes=episodes, dataset=dataset, policy=policy, preprocessor=preprocessor,
                 postprocessor=postprocessor, optimizer=optimizer, scheduler=scheduler, loader=loader)

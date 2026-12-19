@@ -1,4 +1,5 @@
-"""The parts of a trained SmolVLA policy that go into ONNX / TensorRT, and real inputs to test them with.
+"""Everything SmolVLA-specific about deployment: the two networks that go into ONNX / TensorRT, the loop
+that joins them, real inputs to test them with, and the precision plans.
 
 SmolVLA cannot be exported as one network like ACT, because one prediction is a loop:
 
@@ -20,18 +21,24 @@ What is inside the engines and what stays outside (in LeRobot's own code):
     outside           the 10-step loop, the starting noise            (sample_actions below)
     outside, after    cut actions from 32 to 7 numbers, un-normalise  (policy + LeRobot postprocessor)
                       queue of actions, execute n_action_steps        (policy.select_action)
+
+Precision
+    PLANS                     precision of each network (prefix, expert) in each plan
+    FP32_SCOPES               modules kept in FP32 in every plan, per network (FP16 overflow, see below)
+    fp32_nodes(model, net)    names of the ONNX nodes that must stay FP32
 """
 
 from __future__ import annotations
 
-import json
+import re
 from pathlib import Path
 
-import numpy as np
 import torch
 from torch import nn
 
 from lerobot.policies.smolvla.modeling_smolvla import make_att_2d_masks
+
+from skill_pipeline.deploy.onnx_variants import node_scopes
 
 N_VLM_LAYERS = 16
 
@@ -40,6 +47,7 @@ CACHE_NAMES = [f"{kind}_{i}" for i in range(N_VLM_LAYERS) for kind in ("key", "v
 PREFIX_OUTPUTS = ["prefix_pad_mask", *CACHE_NAMES]
 EXPERT_INPUTS = ["x_t", "timestep", "prefix_pad_mask", *CACHE_NAMES]
 EXPERT_OUTPUTS = ["v_t"]
+ACTION_DIM = 7     # real action numbers (6 arm + 1 gripper); the network pads actions to 32
 
 
 # ============================================================================ vision position ids
@@ -157,6 +165,20 @@ def sample_actions(prefix, expert_step, inputs: dict, noise: torch.Tensor, num_s
     return x_t
 
 
+def predict_chunks(prefix, expert_step, frames: list[dict], noises: list[torch.Tensor],
+                   num_steps: int) -> torch.Tensor:
+    """Action chunks (frames, chunk, ACTION_DIM) for every frame, each from its own fixed starting noise.
+
+    Works with any pair of prefix / expert_step callables (PyTorch, onnxruntime, TensorRT), so the same
+    frames and noises give directly comparable actions. Returned as FP32 on the CPU.
+    """
+    chunks = []
+    for frame, noise in zip(frames, noises):
+        chunk = sample_actions(prefix, expert_step, frame, noise.clone(), num_steps)
+        chunks.append(chunk[0, :, :ACTION_DIM].float().cpu())
+    return torch.stack(chunks)
+
+
 def as_named(module: nn.Module, input_names: list[str], output_names: list[str]):
     """Make a PyTorch wrapper callable like an engine: keyword inputs in, {output name: tensor} out."""
     def call(**feeds):
@@ -185,22 +207,47 @@ def real_inputs(checkpoint: Path, n: int, device: str = "cpu", seed: int = 0,
     demo_positions picks which of those demos may be used (e.g. every 2nd for one purpose, the others for
     another, so two sets never share a demo).
     """
-    from skill_pipeline.checkpoints import load_policy
-    from skill_pipeline.data.torch_dataset import make_dataset
+    from skill_pipeline.checkpoints import load_policy, run_demos
+    from skill_pipeline.data.torch_dataset import sample_frames, spread_evenly
 
-    run_dir = Path(checkpoint).resolve().parents[2]          # .../<run>/checkpoints/<step>/pretrained_model
-    demos = json.loads((run_dir / "run.json").read_text())["episodes"][demo_positions]
-    demos = [demos[i] for i in np.linspace(0, len(demos) - 1, min(16, len(demos))).astype(int)]
+    demos = spread_evenly(run_demos(checkpoint)[demo_positions], 16)
     policy, preprocessor, _ = load_policy(checkpoint, device)
-    dataset = make_dataset(demos, policy.config.chunk_size, fps=10)
-    rng = np.random.default_rng(seed)
 
     frames = []
-    for i in sorted(rng.choice(len(dataset), size=min(n, len(dataset)), replace=False).tolist()):
-        sample = dataset[i]
-        raw = {k: v.unsqueeze(0) for k, v in sample.items() if k.startswith("observation.")}
-        raw["task"] = [sample["task"]]
+    for raw in sample_frames(demos, policy.config.chunk_size, n, seed):
         with torch.inference_mode():
-            frames.append({k: v.float() if v.is_floating_point() else v
-                           for k, v in network_inputs(policy, preprocessor(raw)).items()})
+            inputs = network_inputs(policy, preprocessor(raw))
+        frames.append({k: v.float() if v.is_floating_point() else v for k, v in inputs.items()})
     return frames
+
+
+# ============================================================================ precision
+# Precision of each of the two networks in each plan. INT8 plans will be added here.
+PLANS = {
+    "fp16": {"prefix": "fp16", "expert": "fp16"},
+}
+
+# Modules kept in FP32 in every plan, as regular expressions on module paths.
+#
+# prefix, RMSNorm of the 16 VLM language layers: embed_prefix multiplies the image embeddings by
+#   sqrt(960) ~ 31, so image tokens enter the language layers with values up to ~3,000. RMSNorm averages
+#   x^2: up to ~100,000, above FP16's maximum of 65,504. In FP16 that is infinity, the norm outputs zeros
+#   and every image token is lost (100% error on the image part of the key/value cache, in TensorRT and
+#   in onnxruntime alike). In FP32 the error drops to 0.7%. bfloat16 has FP32's range, so the trained
+#   model never hit this. The values themselves (~3,000) fit in FP16; only the squares do not.
+#   Cost: 217 small nodes of ~2,150, almost no compute.
+# expert: its values stay below ~10, nothing to keep in FP32.
+FP32_SCOPES = {
+    "prefix": [r"text_model\.(layers\.\d+\.(input_layernorm|post_attention_layernorm)|norm)$"],
+    "expert": [],
+}
+
+
+def fp32_nodes(model, network: str) -> list[str]:
+    """Names of all nodes of `model` (the exported FP32 ONNX of `network`) inside FP32_SCOPES[network]."""
+    patterns = [re.compile(p) for p in FP32_SCOPES[network]]
+    names = []
+    for node in model.graph.node:
+        if any(p.search(scope) for p in patterns for scope in node_scopes(node)):
+            names.append(node.name)
+    return names

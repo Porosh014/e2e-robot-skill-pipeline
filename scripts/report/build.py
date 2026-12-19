@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from skill_pipeline.evaluation.metrics import mcnemar_exact_p, wilson_interval
+
 PROJ = Path(__file__).resolve().parents[2]
 OUT = Path(sys.argv[1])
 TEMPLATE = Path(__file__).with_name("template.html")
@@ -47,14 +49,6 @@ FINAL = [
      "long_soup_cheese_act_long_soup_cheese_alldemos_chunk20_seed0_030000_nas10_te0.01", "ensembling"),
 ]
 TASKS = {t["key"]: t for t in stats["tasks"]}
-
-
-def wilson(k, n, z=1.96):
-    p = k / n
-    d = 1 + z * z / n
-    c = (p + z * z / (2 * n)) / d
-    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
-    return c - h, c + h
 
 
 def ema(v, a=0.9):
@@ -110,7 +104,7 @@ def rate_chart(rows, caption, label_w=250):
                  f'<text class="tick" x="{x(p):.1f}" y="{T + rowh * len(rows) + 16}" text-anchor="middle">{p:.0%}</text>')
     for i, (label, sub, k, n, cls) in enumerate(rows):
         y = T + rowh * i + rowh / 2
-        lo, hi = wilson(k, n)
+        lo, hi = wilson_interval(k, n)
         g.append(f'<text class="rl" x="0" y="{y - 2:.1f}">{label}</text>'
                  f'<text class="rs" x="0" y="{y + 11:.1f}">{sub}</text>'
                  f'<line class="ci {cls}" x1="{x(lo):.1f}" x2="{x(hi):.1f}" y1="{y:.1f}" y2="{y:.1f}"/>'
@@ -172,14 +166,6 @@ def minutes(run, steps=30000):
     return steps / (sum(sps) / len(sps)) / 60
 
 
-def mcnemar_p(b, c):
-    """Exact two-sided McNemar test: b, c = layouts won by only one side."""
-    n = b + c
-    if n == 0:
-        return 1.0
-    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
-
-
 def stage_cells(s):
     f = s["failure_stages"]
     return "".join(f"<td class=n>{f[k] or '·'}</td>" for k in ("never_reached", "not_lifted", "not_placed"))
@@ -214,7 +200,7 @@ train_rows.append(
 overview_rows, overview_chart_rows = [], []
 for key, run, folder, exe in FINAL:
     s, t = summary(folder), TASKS[key]
-    lo, hi = wilson(s["successes"], s["episodes"])
+    lo, hi = wilson_interval(s["successes"], s["episodes"])
     cls = SUITE_CLS[t["suite"]]
     overview_chart_rows.append((key, f"{SUITE_NAME[t['suite']]} · {exe}", s["successes"], s["episodes"], cls))
     steps = s["mean_steps_success"]
@@ -274,7 +260,7 @@ for l, sub, f, _ in DEP:
     changed = int((e.steps != ref.steps).sum())
     key = {"TensorRT FP16": "fp16", "TensorRT INT8 planned": "int8_planned", "TensorRT INT8 all": "int8_all"}.get(l)
     err = f"{q[key]['vs_fp32']['exec_mean_abs']:.4f}" if key else ("0" if "noise" not in l else "n/a")
-    lo, hi = wilson(s["successes"], 50)
+    lo, hi = wilson_interval(s["successes"], 50)
     dep_rows.append(f"<tr><td>{l}</td><td class=n>{err}</td><td class=n>{s['successes']}/50</td><td class=n>{lo:.0%}–{hi:.0%}</td>"
                     f"<td class=n>{s['mean_steps_success']:.0f}</td><td class=n>{changed}</td></tr>")
 plan_rows = []
@@ -306,7 +292,7 @@ for key, run, folder, exe in FINAL:
     assert (ea.seed == es.seed).all()  # same layouts and seeds: a paired comparison
     both = int((ea.success & es.success).sum()); b = int((ea.success & ~es.success.astype(bool)).sum())
     c = int((~ea.success.astype(bool) & es.success).sum()); none = 50 - both - b - c
-    p = mcnemar_p(b, c)
+    p = mcnemar_exact_p(b, c)
     for k, v in dict(a=a["successes"], s=s["successes"], b=b, c=c, both=both, none=none).items():
         tot[k] += v
     cls = SUITE_CLS[t["suite"]]
@@ -318,8 +304,8 @@ for key, run, folder, exe in FINAL:
         f"<tr><td><code>{key}</code></td><td class=n>{a['successes']}/50</td><td class=n>{s['successes']}/50</td>"
         f"<td class=n>{'+' if d > 0 else ''}{d}</td><td class=n>{both} · {b} · {c} · {none}</td><td class=n>{pill}</td>"
         f"{stage_cells(s)}<td class=n>{s['mean_steps_success']:.0f} / {a['mean_steps_success']:.0f}</td></tr>")
-p_all = mcnemar_p(tot["b"], tot["c"])
-lo_a, hi_a = wilson(tot["a"], 400); lo_s, hi_s = wilson(tot["s"], 400)
+p_all = mcnemar_exact_p(tot["b"], tot["c"])
+lo_a, hi_a = wilson_interval(tot["a"], 400); lo_s, hi_s = wilson_interval(tot["s"], 400)
 sv_rows.append(
     f"<tr class=hl><td>all 8 tasks</td><td class=n>{tot['a']}/400</td><td class=n>{tot['s']}/400</td>"
     f"<td class=n>{(tot['s'] - tot['a']) / 4:+.2f}</td><td class=n>{tot['both']} · {tot['b']} · {tot['c']} · {tot['none']}</td>"

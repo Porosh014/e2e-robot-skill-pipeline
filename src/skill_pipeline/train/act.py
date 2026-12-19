@@ -12,9 +12,7 @@ from __future__ import annotations
 import torch
 from lerobot.policies.factory import make_policy, make_pre_post_processors
 
-from skill_pipeline.data.libero import LiberoData
-from skill_pipeline.data.torch_dataset import episodes_for, make_dataset
-from skill_pipeline.tasks import get_task
+from skill_pipeline.data.torch_dataset import make_loader, training_data
 from skill_pipeline.train.config import RunConfig, act_config
 
 
@@ -23,11 +21,8 @@ def build(cfg: RunConfig):
     torch.manual_seed(cfg.experiment.seed)
     policy_cfg = act_config(cfg)
 
-    data = LiberoData()
-    tasks = [get_task(k) for k in cfg.experiment.tasks]
-    episodes = episodes_for(data, tasks, cfg.experiment.n_demos, cfg.experiment.seed)
-    # The dataset's action chunk must match the model's chunk_size: one setting, read from the file.
-    dataset = make_dataset(episodes, chunk_size=policy_cfg.chunk_size, fps=data.fps)
+    data, episodes, dataset = training_data(cfg.experiment.tasks, cfg.experiment.n_demos, cfg.experiment.seed,
+                                            policy_cfg.chunk_size)
 
     # make_policy reads the dataset's features (2 cameras, 8-d state, 7-d action) and sizes the
     # network's input and output layers to match. This is why one ACT class fits ALOHA and LIBERO.
@@ -42,8 +37,6 @@ def build(cfg: RunConfig):
                                   weight_decay=policy_cfg.optimizer_weight_decay)
 
     t = cfg.train
-    loader = torch.utils.data.DataLoader(
-        dataset, batch_size=t.batch_size, shuffle=True, num_workers=t.num_workers,
-        pin_memory=t.device == "cuda", drop_last=True, persistent_workers=t.num_workers > 0)
+    loader = make_loader(dataset, t.batch_size, t.num_workers, t.device)
     return dict(data=data, episodes=episodes, dataset=dataset, policy=policy, preprocessor=preprocessor,
                 postprocessor=postprocessor, optimizer=optimizer, scheduler=None, loader=loader)

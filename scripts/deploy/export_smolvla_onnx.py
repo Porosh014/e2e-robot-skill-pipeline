@@ -3,7 +3,7 @@
     python scripts/deploy/export_smolvla_onnx.py \
         --checkpoint outputs/train_libero/smolvla_8tasks_alldemos_chunk50_seed0_run5/checkpoints/060000/pretrained_model
 
-SmolVLA is exported as two networks, because one prediction is a loop (see skill_pipeline.deploy.smolvla_export):
+SmolVLA is exported as two networks, because one prediction is a loop (see skill_pipeline.deploy.smolvla):
     prefix.onnx    2 images + instruction + state -> key/value cache of the 16 VLM layers   (run once)
     expert.onnx    noisy chunk + time + cache -> velocity                                   (run 10 times)
 
@@ -24,26 +24,21 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 from collections import Counter
 from pathlib import Path
 
-os.environ.setdefault("MUJOCO_GL", "egl")
+import onnx
+import torch
 
-import numpy as np  # noqa: E402
-import onnx  # noqa: E402
-import torch  # noqa: E402
-
-from skill_pipeline.checkpoints import load_policy  # noqa: E402
-from skill_pipeline.deploy.smolvla_export import (  # noqa: E402
+from skill_pipeline.checkpoints import load_policy, run_and_step
+from skill_pipeline.deploy.smolvla import (
     EXPERT_INPUTS, EXPERT_OUTPUTS, PREFIX_INPUTS, PREFIX_OUTPUTS, SmolVLAExpertStep, SmolVLAPrefix, as_named,
-    pin_vision_position_ids, real_inputs, sample_actions)
-from skill_pipeline.utils import unique_dir  # noqa: E402
+    pin_vision_position_ids, predict_chunks, real_inputs, sample_actions)
+from skill_pipeline.deploy.validation import action_error
+from skill_pipeline.utils import unique_dir
 
 DEFAULT_CKPT = "outputs/train_libero/smolvla_8tasks_alldemos_chunk50_seed0_run5/checkpoints/060000/pretrained_model"
-N_EXEC = 10     # actions executed per prediction (n_action_steps)
-N_ACTION = 7    # real action numbers; the network pads to 32
 
 
 def parse_args():
@@ -54,14 +49,6 @@ def parse_args():
     p.add_argument("--frames", type=int, default=16, help="real frames used for the parity check")
     p.add_argument("--device", default="cuda", help="where PyTorch and onnxruntime run the parity check")
     return p.parse_args()
-
-
-def action_diff(ref: torch.Tensor, got: torch.Tensor) -> dict:
-    """How far two sets of action chunks (frames, chunk, 7) are apart, in normalised action units."""
-    d = (ref - got).abs()
-    return dict(max_abs=float(d.max()), mean_abs=float(d.mean()),
-                exec_mean_abs=float(d[:, :N_EXEC].mean()),          # the actions actually executed
-                gripper_sign_flips=int((torch.sign(ref[:, :N_EXEC, -1]) != torch.sign(got[:, :N_EXEC, -1])).sum()))
 
 
 def onnx_summary(path: Path) -> dict:
@@ -87,16 +74,10 @@ def onnxruntime_network(path: Path, output_names: list[str], device: str):
     return call
 
 
-def predict_all(prefix, expert_step, frames, noises, num_steps: int) -> torch.Tensor:
-    """Action chunks (frames, chunk, 7) for every frame, each from its own fixed starting noise."""
-    chunks = [sample_actions(prefix, expert_step, f, n.clone(), num_steps)[0, :, :N_ACTION] for f, n in zip(frames, noises)]
-    return torch.stack(chunks).float().cpu()
-
-
 def main():
     a = parse_args()
     ckpt = a.checkpoint.resolve()
-    run, step = ckpt.parents[2].name, ckpt.parent.name
+    run, step = run_and_step(ckpt)
     out = unique_dir(a.out or Path("outputs/deploy") / f"{run}_{step}")
     out.mkdir(parents=True)
     print(f"checkpoint {a.checkpoint}\noutput     {out}\n")
@@ -151,16 +132,16 @@ def main():
 
     # 5. parity: full predictions, PyTorch FP32 vs onnxruntime FP32, same starting noise
     with torch.inference_mode():
-        reference = predict_all(prefix_fn, expert_fn, frames, noises, cfg.num_steps)
+        reference = predict_chunks(prefix_fn, expert_fn, frames, noises, cfg.num_steps)
     t0 = time.perf_counter()
-    ort_actions = predict_all(onnxruntime_network(out / "prefix.onnx", PREFIX_OUTPUTS, a.device),
+    ort_actions = predict_chunks(onnxruntime_network(out / "prefix.onnx", PREFIX_OUTPUTS, a.device),
                               onnxruntime_network(out / "expert.onnx", EXPERT_OUTPUTS, a.device),
                               frames, noises, cfg.num_steps)
     ort_s = (time.perf_counter() - t0) / len(frames)
-    parity = action_diff(reference, ort_actions)
-    ok = parity["exec_mean_abs"] < 1e-2 and parity["gripper_sign_flips"] == 0
+    parity = action_error(reference, ort_actions)
+    ok = parity["exec_mean_abs"] < 1e-2 and parity["gripper_flips_exec"] == 0
     print(f"[5] onnxruntime vs PyTorch, {len(frames)} full predictions: executed-action error "
-          f"{parity['exec_mean_abs']:.2e}, max {parity['max_abs']:.2e}, gripper flips {parity['gripper_sign_flips']}"
+          f"{parity['exec_mean_abs']:.2e}, max {parity['max_abs']:.2e}, gripper flips {parity['gripper_flips_exec']}"
           f"  ->  {'PASS' if ok else 'FAIL'}")
     print(f"    (onnxruntime {a.device}: {1000 * ort_s:.0f} ms per prediction; not a deployment number)")
 
@@ -169,7 +150,7 @@ def main():
         networks={"prefix": "prefix.onnx", "expert": "expert.onnx"},
         inputs={"prefix": PREFIX_INPUTS, "expert": EXPERT_INPUTS}, outputs={"prefix": PREFIX_OUTPUTS, "expert": EXPERT_OUTPUTS},
         chunk_size=cfg.chunk_size, num_steps=cfg.num_steps, max_action_dim=cfg.max_action_dim, trained_dtype=str(trained_dtype),
-        position_ids=f"vision patch positions pinned to the {trained_dtype} ones (see smolvla_export.trained_position_ids)",
+        position_ids=f"vision patch positions pinned to the {trained_dtype} ones (see deploy.smolvla.trained_position_ids)",
         normalised="state and actions are normalised, images prepared by policy.prepare_images; use the "
                    "checkpoint's processors and the policy's prepare_* around the networks",
         onnx=summaries, parity_vs_pytorch_fp32=dict(frames=len(frames), **parity, passed=ok)), indent=2))

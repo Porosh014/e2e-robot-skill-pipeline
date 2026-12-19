@@ -58,8 +58,17 @@ EXPERIMENT_TASKS: list[Task] = [
 ]
 
 
+TASK_KEYS: list[str] = [t.key for t in EXPERIMENT_TASKS]
+
+
 def get_task(key: str) -> Task:
+    """The experiment task with this key, e.g. get_task("object_butter")."""
     for t in EXPERIMENT_TASKS:
         if t.key == key:
             return t
     raise KeyError(f"unknown task {key!r}; choose from {[t.key for t in EXPERIMENT_TASKS]}")
+
+
+if __name__ == "__main__":
+    # The task keys, one per line, for shell scripts:  TASKS=($(python -m skill_pipeline.tasks))
+    print("\n".join(TASK_KEYS))

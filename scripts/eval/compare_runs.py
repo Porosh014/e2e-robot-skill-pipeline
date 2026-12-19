@@ -24,10 +24,9 @@ import json
 from pathlib import Path
 
 from skill_pipeline.evaluation.metrics import mcnemar_exact_p
+from skill_pipeline.tasks import TASK_KEYS
 
 RUN = "smolvla_8tasks_alldemos_chunk50_seed0_run5_060000"
-TASKS = ["goal_bowl_stove", "goal_bowl_plate", "spatial_between", "spatial_next_ramekin",
-         "object_cream_cheese", "object_butter", "long_stove_moka", "long_soup_cheese"]
 
 
 def parse_args():
@@ -35,7 +34,7 @@ def parse_args():
     p.add_argument("--a", default=f"outputs/demo_libero/{{task}}_{RUN}", help="folder template of run A")
     p.add_argument("--b", default=f"outputs/demo_libero/{{task}}_{RUN}_trt-fp16", help="folder template of run B")
     p.add_argument("--names", nargs=2, default=["PyTorch", "TensorRT"], help="labels of A and B")
-    p.add_argument("--tasks", nargs="+", default=TASKS)
+    p.add_argument("--tasks", nargs="+", default=TASK_KEYS)
     p.add_argument("--out", type=Path, default=None, help="also write the numbers to this .json file")
     return p.parse_args()
 
