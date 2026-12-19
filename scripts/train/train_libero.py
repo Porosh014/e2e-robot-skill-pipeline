@@ -1,5 +1,11 @@
 """Train a policy on LIBERO. All settings live in the JSON config file, including the model type.
 
+The usual entry points are the two bash scripts next to this file, which call it:
+    bash scripts/train/train_act_specialists.sh       # ACT: one model per task, all 8 in a row
+    bash scripts/train/train_smolvla_generalist.sh    # SmolVLA: one model for all 8 tasks
+
+Called directly:
+
     # ACT specialist: one task, trained from scratch
     python scripts/train/train_libero.py --config configs/libero/act_specialist.json --tasks object_butter
 

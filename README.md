@@ -123,7 +123,8 @@ ImageNet-pretrained ResNet-18 for the cameras. 30k steps, batch 8, learning rate
 20 actions. About 27 minutes per task.
 
 ```bash
-python scripts/train/train_libero.py --config configs/libero/act_specialist.json --tasks object_butter
+nohup bash scripts/train/train_act_specialists.sh > outputs/train_libero/act_specialists.log 2>&1 &   # all 8, one after another (~3.5 h)
+bash scripts/train/train_act_specialists.sh object_butter                                            # one task
 tensorboard --logdir outputs/train_libero
 ```
 
