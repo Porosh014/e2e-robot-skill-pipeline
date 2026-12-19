@@ -55,7 +55,7 @@ src/skill_pipeline/
     data/  train/  evaluation/  deploy/    one package per stage; deploy/ has act.py and smolvla.py
 scripts/        command-line entry points, same four stages
 tests/          the dataset ↔ simulator task mapping
-docs/           longer write-ups (ACT, quantisation, TensorRT)
+docs/media/     the demo GIFs shown below
 ```
 
 ## 2. Dataset

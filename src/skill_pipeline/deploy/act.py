@@ -5,14 +5,14 @@ Export
     real_inputs(checkpoint, n)     n real frames from the checkpoint's own demos, normalised like at run time
 
 Precision (which layers run in INT8, FP16 or FP32)
-    GROUPS                 the ten layer groups G1..G10 (see docs/act_quantisation.html, Part 3)
+    GROUPS                 the ten layer groups G1..G10 (vision stages, encoder, decoder, action head)
     PLANS                  which groups are INT8 in each plan; everything else runs in FP16
     FP32_SCOPES            modules kept in FP32 in every plan (a TensorRT kernel bug, see below)
     node_groups(model)     {ONNX node name: group} for every Conv / MatMul / Gemm node
     int8_nodes(model, gs)  the nodes a plan quantises: weight layers of those groups, no attention products
     fp32_nodes(model)      names of the nodes that must stay FP32
 
-What is inside the deployable network and what stays outside (see docs/act_quantisation.html):
+What is inside the deployable network and what stays outside:
 
     outside, before   simulator obs -> 8-d state, flipped images         (evaluation.sim.to_policy_input)
                       (x - mean) / std with the dataset statistics      (LeRobot preprocessor)
